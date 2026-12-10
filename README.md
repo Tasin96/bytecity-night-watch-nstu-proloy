@@ -4,7 +4,7 @@
 **Event:** Byte City AI Hackathon · RUET CSE Fest 2K27 · Mission 01 (Online Preliminary)  
 **Live Service:** `https://night-watch-hw5g.onrender.com`
 
-Night Watch is a real-time fraud rule engine exposing `GET /`, `GET /health` (both supporting `HEAD`), and `POST /decide` over HTTP/JSON. It combines a **100% deterministic transaction core** (strict boundary validation, per-session `seq` ordering, ledger accounting, built-in/windowed features, and strict Rule Language execution) with a **hybrid LLM + deterministic Rule Language §1.7 compiler** for translating spoken English fraud rules at `SESSION_START` and `RULES_UPDATE`.
+Night Watch is a real-time fraud rule engine exposing `GET /health` and `POST /decide` over HTTP/JSON, plus a zero-dependency interactive web workbench UI on `GET /` (browser `Accept: text/html`) and `GET /ui` (while JSON API probes on `GET /` continue receiving `{"status": "ok", "service": "night-watch"}`). It combines a **100% deterministic transaction core** (strict boundary validation, per-session `seq` ordering, ledger accounting, built-in/windowed features, and strict Rule Language execution) with a **hybrid LLM + deterministic Rule Language §1.7 compiler** for translating spoken English fraud rules at `SESSION_START` and `RULES_UPDATE`.
 
 ---
 
@@ -23,6 +23,7 @@ Night Watch is a real-time fraud rule engine exposing `GET /`, `GET /health` (bo
 │   ├── models.py              # Typed domain dataclasses (CompiledRule, Ruleset, Hold)
 │   ├── compiler.py              # Parallel LLM rule compiler, lint validator, retry, dedup & caching
 │   ├── deterministic_parser.py  # Deterministic outcome parser & Rule Language §1.7 fallback parser
+│   ├── ui.html                  # Zero-dependency interactive Workbench UI (/ & /ui)
 │   └── prompts/condition.md     # System prompt & few-shot examples for condition compilation
 ├── tests/
 │   ├── fixtures/Night_Watch_Night_0.json

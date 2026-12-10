@@ -1,0 +1,1760 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Night Watch — Real-Time Fraud Rule Engine</title>
+  <style>
+    :root {
+      --bg: #0b0d17;
+      --bg-grad-top: #1b1236;
+      --surface: #131728;
+      --surface-2: #1a2038;
+      --surface-3: #222946;
+      --border: #2c355c;
+      --border-soft: rgba(148, 163, 184, 0.16);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #f43f8e;
+      --accent-2: #fb923c;
+      --indigo: #818cf8;
+      --ok: #10b981;
+      --ok-bg: rgba(16, 185, 129, 0.14);
+      --warn: #f59e0b;
+      --warn-bg: rgba(245, 158, 11, 0.15);
+      --danger: #ef4444;
+      --danger-bg: rgba(239, 68, 68, 0.15);
+      --ack: #38bdf8;
+      --ack-bg: rgba(56, 189, 248, 0.14);
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      color: var(--text);
+      background:
+        radial-gradient(1200px 420px at 15% -10%, rgba(244, 63, 142, 0.18), transparent 60%),
+        radial-gradient(900px 420px at 85% -10%, rgba(251, 146, 60, 0.14), transparent 55%),
+        linear-gradient(180deg, var(--bg-grad-top) 0%, var(--bg) 320px);
+      background-color: var(--bg);
+      min-height: 100vh;
+      line-height: 1.45;
+    }
+
+    .container {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 20px 20px 48px;
+    }
+
+    /* Top Header */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 20px;
+      background: rgba(19, 23, 40, 0.85);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border-soft);
+      border-radius: 16px;
+      margin-bottom: 18px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 18px;
+      color: #fff;
+      box-shadow: 0 8px 24px rgba(244, 63, 142, 0.3);
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-sub {
+      color: var(--muted);
+      font-size: 12.5px;
+      margin-top: 2px;
+    }
+
+    .status-strip {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      background: var(--surface-2);
+      border: 1px solid var(--border-soft);
+      color: var(--text);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    .dot.err { background: var(--danger); box-shadow: 0 0 8px var(--danger); }
+
+    /* Scenario Preset Bar */
+    .presets-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 18px;
+      padding: 12px 16px;
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius);
+    }
+
+    .presets-label {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-right: 4px;
+    }
+
+    /* Main Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: 420px 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+
+    @media (max-width: 1040px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    .col {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #cbd5e1;
+    }
+
+    .muted { color: var(--muted); font-size: 12.5px; }
+
+    /* Form Controls */
+    label.field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #cbd5e1;
+      margin-bottom: 10px;
+    }
+
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .row-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 10px;
+    }
+
+    @media (max-width: 560px) {
+      .row-2, .row-3 { grid-template-columns: 1fr; }
+    }
+
+    input, select, textarea {
+      width: 100%;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+      font-family: var(--sans);
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--accent);
+    }
+
+    textarea {
+      font-family: var(--sans);
+      resize: vertical;
+      min-height: 74px;
+      line-height: 1.4;
+    }
+
+    textarea.mono, pre.mono {
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
+    /* Buttons */
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 8px 13px;
+      font-size: 13px;
+      font-weight: 600;
+      font-family: var(--sans);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 0.08s ease, opacity 0.15s ease, background 0.15s ease;
+    }
+
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff;
+    }
+    .btn-primary:hover:not(:disabled) { opacity: 0.92; }
+
+    .btn-secondary {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .btn-secondary:hover:not(:disabled) { background: var(--surface-3); }
+
+    .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 7px; }
+
+    .btn-ok { background: var(--ok-bg); color: var(--ok); border: 1px solid rgba(16, 185, 129, 0.35); }
+    .btn-danger { background: var(--danger-bg); color: var(--danger); border: 1px solid rgba(239, 68, 68, 0.35); }
+    .btn-warn { background: var(--warn-bg); color: var(--warn); border: 1px solid rgba(245, 158, 11, 0.35); }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 6px;
+    }
+
+    /* Tabs */
+    .tabs {
+      display: flex;
+      gap: 6px;
+      border-bottom: 1px solid var(--border-soft);
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+
+    .tab-btn {
+      background: transparent;
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 12.5px;
+    }
+    .tab-btn.active {
+      background: var(--surface-3);
+      color: #fff;
+    }
+
+    /* Decision Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      font-family: var(--mono);
+    }
+    .badge-APPROVE { background: var(--ok-bg); color: var(--ok); border: 1px solid rgba(16, 185, 129, 0.3); }
+    .badge-HOLD { background: var(--warn-bg); color: var(--warn); border: 1px solid rgba(245, 158, 11, 0.35); }
+    .badge-DECLINE { background: var(--danger-bg); color: var(--danger); border: 1px solid rgba(239, 68, 68, 0.35); }
+    .badge-ACK { background: var(--ack-bg); color: var(--ack); border: 1px solid rgba(56, 189, 248, 0.3); }
+    .badge-ERR { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+
+    /* Metrics / Bank State */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .stat-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      padding: 11px 13px;
+    }
+    .stat-box.frozen { border-color: rgba(239, 68, 68, 0.55); background: rgba(239, 68, 68, 0.08); }
+
+    .stat-label { font-size: 11.5px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+    .stat-val { font-size: 20px; font-weight: 700; margin-top: 3px; font-family: var(--mono); }
+
+    /* Rule cards */
+    .rule-item {
+      background: var(--surface-2);
+      border: 1px solid var(--border-soft);
+      border-radius: 9px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+    }
+    .rule-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 12px;
+    }
+    .rule-id { font-family: var(--mono); font-weight: 700; color: var(--indigo); }
+
+    /* Hold list */
+    .hold-item {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--surface-2);
+      border: 1px solid rgba(245, 158, 11, 0.25);
+      border-radius: 8px;
+      padding: 9px 12px;
+      margin-bottom: 8px;
+      font-size: 12.5px;
+    }
+
+    /* Inspector & Timeline */
+    .inspector-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      padding: 14px;
+    }
+
+    .inspector-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .facts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .fact-chip {
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      border-radius: 7px;
+      padding: 7px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .fact-k { color: #cbd5e1; overflow: hidden; text-overflow: ellipsis; }
+    .fact-v { color: var(--accent-2); font-weight: 700; }
+
+    .timeline {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 430px;
+      overflow-y: auto;
+    }
+
+    .tl-row {
+      display: grid;
+      grid-template-columns: 58px 135px 96px 1fr 70px;
+      gap: 10px;
+      align-items: center;
+      background: var(--surface-2);
+      border: 1px solid var(--border-soft);
+      border-radius: 9px;
+      padding: 9px 12px;
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: border-color 0.12s;
+    }
+    .tl-row:hover, .tl-row.selected {
+      border-color: var(--accent);
+    }
+
+    @media (max-width: 720px) {
+      .tl-row { grid-template-columns: 50px 1fr auto; }
+      .tl-row .tl-reason { grid-column: 1 / -1; }
+    }
+
+    pre.json-view {
+      background: #080a12;
+      border: 1px solid var(--border-soft);
+      border-radius: 8px;
+      padding: 12px;
+      overflow-x: auto;
+      margin: 8px 0 0;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #e2e8f0;
+      max-height: 280px;
+    }
+
+    .hidden { display: none !important; }
+
+    details > summary {
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-top: 10px;
+      user-select: none;
+    }
+
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      background: var(--surface-3);
+      border: 1px solid var(--accent);
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      z-index: 99;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">NW</div>
+        <div>
+          <h1>Night Watch Fraud Engine</h1>
+          <div class="brand-sub">Byte City Bank · Interactive Decision &amp; Rule Workbench (<span id="sessionLabel">No active session</span>)</div>
+        </div>
+      </div>
+      <div class="status-strip">
+        <span class="pill"><span id="healthDot" class="dot"></span><span id="healthText">Checking /health...</span></span>
+        <span class="pill">Clock (UTC+06): <strong id="clockDisplay">2026-12-10T22:00:00</strong></span>
+        <span class="pill">Next seq: <strong id="nextSeqDisplay">1</strong></span>
+        <button id="btnResetSession" class="btn-secondary btn-sm" type="button">New Session</button>
+      </div>
+    </header>
+
+    <!-- One-Click Scenario Presets -->
+    <section class="presets-bar">
+      <span class="presets-label">Quick Simulations:</span>
+      <button id="btnRunNight0" class="btn-primary btn-sm" type="button">Run Official Night 0 (P-03 OOO)</button>
+      <button id="btnPresetCardTest" class="btn-secondary btn-sm" type="button">Card Testing + Freeze</button>
+      <button id="btnPresetBangla" class="btn-secondary btn-sm" type="button">Bangla Scam + Hold/Verdict</button>
+      <button id="btnPresetChaos" class="btn-secondary btn-sm" type="button">OOO Gap + Duplicate + 409/400</button>
+      <span class="muted" id="presetHint">Runs live against POST /decide</span>
+    </section>
+
+    <main class="grid">
+      <!-- Left Column: Session & Rule Builder + Event Composer -->
+      <div class="col">
+        <!-- Session & Rules Card -->
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">1. Night Session &amp; Live Rules</h2>
+            <span class="muted" id="rulesetVerLabel">No ruleset loaded</span>
+          </div>
+
+          <div class="row-2">
+            <label class="field">
+              Session ID
+              <input id="inpSessionId" type="text" value="" />
+            </label>
+            <label class="field">
+              Hold Capacity / Hour
+              <input id="inpHoldCap" type="number" min="0" value="5" />
+            </label>
+          </div>
+          <div class="row-2">
+            <label class="field">
+              Opening Balance A-113 (Taka)
+              <input id="inpBal1" type="number" min="0" value="80000" />
+            </label>
+            <label class="field">
+              Opening Balance A-200 (Taka)
+              <input id="inpBal2" type="number" min="0" value="25000" />
+            </label>
+          </div>
+
+          <div id="rulesContainer"></div>
+
+          <div class="btn-row">
+            <button id="btnAddRule" class="btn-secondary btn-sm" type="button">+ Add Rule</button>
+            <button id="btnStartSession" class="btn-primary btn-sm" type="button">Start Session (seq=1)</button>
+            <button id="btnUpdateRules" class="btn-warn btn-sm" type="button" disabled>Push RULES_UPDATE</button>
+          </div>
+        </section>
+
+        <!-- Event Composer Card -->
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">2. Send Event to POST /decide</h2>
+            <span class="muted">Dhaka time (+06:00)</span>
+          </div>
+
+          <div class="tabs" id="composerTabs">
+            <button class="tab-btn active" data-mode="form" type="button">Guided Form</button>
+            <button class="tab-btn" data-mode="raw" type="button">Raw JSON</button>
+          </div>
+
+          <div id="formComposer">
+            <div class="row-2">
+              <label class="field">
+                Event Type
+                <select id="inpType">
+                  <option value="TRANSFER">TRANSFER (Money Out)</option>
+                  <option value="CARD_TXN">CARD_TXN (Money Out)</option>
+                  <option value="MFS_CASHOUT">MFS_CASHOUT (Money Out)</option>
+                  <option value="BILL_PAY">BILL_PAY (Money Out)</option>
+                  <option value="SALARY_CREDIT">SALARY_CREDIT (Money In)</option>
+                  <option value="REMITTANCE_IN">REMITTANCE_IN (Money In)</option>
+                  <option value="LOGIN">LOGIN</option>
+                  <option value="SIM_SWAP">SIM_SWAP</option>
+                  <option value="DEVICE_CHANGE">DEVICE_CHANGE</option>
+                  <option value="PASSWORD_RESET">PASSWORD_RESET</option>
+                  <option value="BENEFICIARY_ADD">BENEFICIARY_ADD</option>
+                  <option value="ANALYST_VERDICT">ANALYST_VERDICT</option>
+                  <option value="SESSION_END">SESSION_END</option>
+                </select>
+              </label>
+              <label class="field">
+                Seq (auto-increments)
+                <input id="inpSeq" type="number" min="1" value="2" />
+              </label>
+            </div>
+
+            <div class="row-2">
+              <label class="field">
+                Customer Segment
+                <select id="inpSegment">
+                  <option value="SALARIED">SALARIED</option>
+                  <option value="ELDERLY">ELDERLY (60+)</option>
+                  <option value="STUDENT">STUDENT</option>
+                  <option value="BUSINESS">BUSINESS</option>
+                  <option value="EXPAT_FAMILY">EXPAT_FAMILY</option>
+                  <option value="GENERAL">GENERAL</option>
+                </select>
+              </label>
+              <label class="field">
+                Account / Customer
+                <select id="inpAccount">
+                  <option value="A-113|C-113">A-113 (C-113)</option>
+                  <option value="A-200|C-200">A-200 (C-200)</option>
+                </select>
+              </label>
+            </div>
+
+            <!-- Money fields -->
+            <div id="grpMoney" class="row-2">
+              <label class="field">
+                Amount (Taka)
+                <input id="inpAmount" type="number" value="15000" />
+              </label>
+              <label class="field" id="grpGeoWrap">
+                Geo City
+                <input id="inpGeo" type="text" value="Dhaka" />
+              </label>
+            </div>
+
+            <!-- Transfer specifics -->
+            <div id="grpTransfer">
+              <div class="row-3">
+                <label class="field">
+                  Rail
+                  <select id="inpRail">
+                    <option value="NPSB">NPSB</option>
+                    <option value="BEFTN">BEFTN</option>
+                    <option value="RTGS">RTGS</option>
+                    <option value="INTERNAL">INTERNAL</option>
+                  </select>
+                </label>
+                <label class="field">
+                  Payee ID
+                  <input id="inpCpId" type="text" value="X-771" />
+                </label>
+                <label class="field">
+                  New Payee?
+                  <select id="inpIsNew">
+                    <option value="null">Yes (first_seen: null)</option>
+                    <option value="2026-12-01">No (2026-12-01)</option>
+                  </select>
+                </label>
+              </div>
+              <label class="field">
+                Memo (optional Bangla / English)
+                <input id="inpMemo" type="text" placeholder="e.g. invest bonus or বিনিয়োগ" value="invest bonus" />
+              </label>
+            </div>
+
+            <!-- Card specifics -->
+            <div id="grpCard" class="hidden">
+              <div class="row-3">
+                <label class="field">
+                  Card ID
+                  <input id="inpCardId" type="text" value="CARD-99" />
+                </label>
+                <label class="field">
+                  Entry Mode
+                  <select id="inpEntryMode">
+                    <option value="ONLINE">ONLINE</option>
+                    <option value="POS">POS</option>
+                  </select>
+                </label>
+                <label class="field">
+                  Country
+                  <input id="inpMerchCountry" type="text" value="BD" />
+                </label>
+              </div>
+            </div>
+
+            <!-- MFS specifics -->
+            <div id="grpMfs" class="hidden">
+              <div class="row-2">
+                <label class="field">
+                  Agent ID
+                  <input id="inpAgentId" type="text" value="AG-101" />
+                </label>
+                <label class="field">
+                  MFS Memo
+                  <input id="inpMfsMemo" type="text" value="cash out" />
+                </label>
+              </div>
+            </div>
+
+            <!-- Bill Pay / Salary / Remittance / Login / Device / Password / Beneficiary / Verdict -->
+            <div id="grpExtra" class="hidden"></div>
+
+            <div class="btn-row">
+              <button id="btnSendEvent" class="btn-primary" type="button" disabled>Send Event to /decide</button>
+              <button id="btnSendDup" class="btn-secondary btn-sm" type="button" disabled>Resend Last (Idempotent)</button>
+              <button id="btnSkipGap" class="btn-secondary btn-sm" type="button" disabled>Skip seq (+1 Gap Test)</button>
+            </div>
+          </div>
+
+          <div id="rawComposer" class="hidden">
+            <label class="field">
+              Raw JSON Body
+              <textarea id="inpRawJson" class="mono" rows="10"></textarea>
+            </label>
+            <div class="btn-row">
+              <button id="btnSendRaw" class="btn-primary" type="button">POST Raw Body</button>
+              <button id="btnBadJsonTest" class="btn-danger btn-sm" type="button">Test 400 MALFORMED_JSON</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Column: Live Bank Ledger + Decision Inspector + Timeline -->
+      <div class="col">
+        <!-- Bank State Card -->
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Live Bank Ledger &amp; Open Holds</h2>
+            <span class="muted" id="fraudPayeeDisplay">Confirmed Fraud Payees: None</span>
+          </div>
+
+          <div class="stats-grid" id="balancesGrid">
+            <div class="stat-box">
+              <div class="stat-label"><span>A-113</span><span>Ready</span></div>
+              <div class="stat-val">—</div>
+            </div>
+          </div>
+
+          <div id="holdsSection" class="hidden">
+            <div class="muted" style="margin-bottom:6px;font-weight:600;">Open Analyst Holds (resolve via live ANALYST_VERDICT):</div>
+            <div id="holdsList"></div>
+          </div>
+        </section>
+
+        <!-- Latest / Selected Event Inspector -->
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Decision &amp; Computed Facts Inspector</h2>
+            <span class="muted" id="inspectorLatency">—</span>
+          </div>
+
+          <div id="inspectorEmpty" class="muted">
+            Click <strong>Run Official Night 0</strong> above or <strong>Start Session</strong> on the left to inspect real-time engine decisions, computed features, and ledger effects.
+          </div>
+
+          <div id="inspectorBody" class="inspector-box hidden">
+            <div class="inspector-top">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <span id="inspBadge" class="badge badge-ACK">ACK</span>
+                <strong id="inspTitle">seq=1 · SESSION_START</strong>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <span class="muted">HTTP <strong id="inspStatus">200</strong></span>
+                <span class="muted">Balance After: <strong id="inspBal">—</strong></span>
+              </div>
+            </div>
+
+            <div class="muted" id="inspExplanation" style="color:#e2e8f0;margin-bottom:8px;"></div>
+
+            <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;">
+              <div><span class="muted">Reasons:</span> <strong id="inspReasons">NONE</strong></div>
+              <div><span class="muted">Matched Rules:</span> <strong id="inspRules">[]</strong></div>
+              <div><span class="muted">Actions:</span> <strong id="inspActions">[]</strong></div>
+            </div>
+
+            <div id="inspFactsWrap" class="hidden">
+              <div class="muted" style="margin-top:10px;font-weight:600;">Echoed Facts (Rule Engine Step 4):</div>
+              <div id="inspFactsGrid" class="facts-grid"></div>
+            </div>
+
+            <details>
+              <summary>View Raw Request &amp; Response JSON</summary>
+              <pre id="inspReqJson" class="json-view"></pre>
+              <pre id="inspRespJson" class="json-view"></pre>
+            </details>
+          </div>
+        </section>
+
+        <!-- Event History Timeline -->
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Event Execution Timeline</h2>
+            <span class="muted" id="timelineCount">0 events</span>
+          </div>
+          <div id="timelineEmpty" class="muted">No events dispatched yet.</div>
+          <div id="timelineList" class="timeline"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    (() => {
+      const $ = (id) => document.getElementById(id);
+
+      const state = {
+        sessionId: "",
+        started: false,
+        nextSeq: 1,
+        minuteOffset: 0,
+        rules: [
+          {
+            id: "R-ATO-02",
+            priority: 10,
+            enabled: true,
+            text: "If the customer's SIM was swapped 60 minutes ago or less, and it's a transfer to a payee they have never paid before, and on top of both of those either the amount is 50000 Taka or more or the account has already sent 1 or more outgoing payments (transfers, MFS cash-outs, card payments or bill payments) in the 10 minutes before this one, then decline it as an account takeover, freeze the account, and don't check any further rules."
+          },
+          {
+            id: "R-ATO-03",
+            priority: 20,
+            enabled: true,
+            text: "If the customer has failed to log in 2 or more times in the 45 minutes before this event, and their SIM was swapped 60 minutes ago or less, hold it for the analysts as an account takeover, and keep checking the rest."
+          }
+        ],
+        rulesetVer: 1,
+        balances: { "A-113": 80000, "A-200": 25000 },
+        frozen: new Set(),
+        openHolds: new Map(), // seq -> { seq, account_id, amount, rail, cp }
+        fraudPayees: new Set(),
+        timeline: [],
+        selectedIdx: -1,
+        lastPayload: null,
+        lastEventBySeq: new Map(),
+      };
+
+      function newSessionId(prefix = "UI") {
+        return `${prefix}-${Math.floor(Date.now() / 1000).toString(36).toUpperCase()}-${Math.floor(Math.random() * 900 + 100)}`;
+      }
+
+      function dhakaTs(minOffset) {
+        const base = Date.UTC(2026, 11, 10, 22, 0, 0); // 2026-12-10 22:00:00 Dhaka
+        const d = new Date(base + minOffset * 60000);
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}+06:00`;
+      }
+
+      function showToast(msg) {
+        const t = $("toast");
+        t.textContent = msg;
+        t.classList.remove("hidden");
+        clearTimeout(t._timer);
+        t._timer = setTimeout(() => t.classList.add("hidden"), 2600);
+      }
+
+      function clearChildren(el) {
+        while (el.firstChild) el.removeChild(el.firstChild);
+      }
+
+      async function checkHealth() {
+        try {
+          const t0 = performance.now();
+          const res = await fetch("/health");
+          const ms = (performance.now() - t0).toFixed(0);
+          const data = await res.json();
+          if (res.ok && data.status === "ok") {
+            $("healthDot").className = "dot ok";
+            $("healthText").textContent = `Online · /health OK (${ms} ms)`;
+          } else {
+            throw new Error("Bad health payload");
+          }
+        } catch {
+          $("healthDot").className = "dot err";
+          $("healthText").textContent = "Offline / Unreachable";
+        }
+      }
+
+      function renderRules() {
+        const root = $("rulesContainer");
+        clearChildren(root);
+        state.rules.forEach((r, idx) => {
+          const box = document.createElement("div");
+          box.className = "rule-item";
+
+          const meta = document.createElement("div");
+          meta.className = "rule-meta";
+
+          const left = document.createElement("div");
+          left.style.display = "flex";
+          left.style.gap = "8px";
+          left.style.alignItems = "center";
+
+          const idInp = document.createElement("input");
+          idInp.type = "text";
+          idInp.value = r.id;
+          idInp.style.width = "108px";
+          idInp.style.padding = "4px 8px";
+          idInp.style.fontFamily = "var(--mono)";
+          idInp.addEventListener("input", (e) => { state.rules[idx].id = e.target.value; });
+
+          const prioInp = document.createElement("input");
+          prioInp.type = "number";
+          prioInp.value = r.priority;
+          prioInp.style.width = "70px";
+          prioInp.style.padding = "4px 8px";
+          prioInp.title = "Priority (lower evaluates first)";
+          prioInp.addEventListener("input", (e) => { state.rules[idx].priority = Number(e.target.value || 10); });
+
+          const enLbl = document.createElement("label");
+          enLbl.style.display = "inline-flex";
+          enLbl.style.alignItems = "center";
+          enLbl.style.gap = "4px";
+          enLbl.style.fontSize = "12px";
+          enLbl.style.cursor = "pointer";
+          const enChk = document.createElement("input");
+          enChk.type = "checkbox";
+          enChk.checked = r.enabled;
+          enChk.style.width = "auto";
+          enChk.addEventListener("change", (e) => { state.rules[idx].enabled = e.target.checked; });
+          enLbl.appendChild(enChk);
+          enLbl.appendChild(document.createTextNode("Enabled"));
+
+          left.append(idInp, prioInp, enLbl);
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "btn-secondary btn-sm";
+          delBtn.textContent = "Remove";
+          delBtn.addEventListener("click", () => {
+            state.rules.splice(idx, 1);
+            renderRules();
+          });
+
+          meta.append(left, delBtn);
+
+          const ta = document.createElement("textarea");
+          ta.value = r.text;
+          ta.addEventListener("input", (e) => { state.rules[idx].text = e.target.value; });
+
+          box.append(meta, ta);
+          root.appendChild(box);
+        });
+      }
+
+      function renderBankState() {
+        $("sessionLabel").textContent = state.started ? `Active: ${state.sessionId}` : "Not started";
+        $("nextSeqDisplay").textContent = String(state.nextSeq);
+        $("inpSeq").value = String(state.nextSeq);
+        $("clockDisplay").textContent = dhakaTs(state.minuteOffset).replace("+06:00", "");
+        $("btnUpdateRules").disabled = !state.started;
+        $("btnSendEvent").disabled = !state.started;
+        $("btnSkipGap").disabled = !state.started;
+        $("btnSendDup").disabled = !state.lastPayload;
+
+        const grid = $("balancesGrid");
+        clearChildren(grid);
+        Object.entries(state.balances).forEach(([acct, bal]) => {
+          const box = document.createElement("div");
+          const isFrz = state.frozen.has(acct);
+          box.className = "stat-box" + (isFrz ? " frozen" : "");
+
+          const lbl = document.createElement("div");
+          lbl.className = "stat-label";
+          const s1 = document.createElement("span");
+          s1.textContent = acct;
+          s1.style.fontWeight = "700";
+          const s2 = document.createElement("span");
+          s2.textContent = isFrz ? "FROZEN" : "ACTIVE";
+          s2.style.color = isFrz ? "var(--danger)" : "var(--ok)";
+          s2.style.fontWeight = "700";
+          lbl.append(s1, s2);
+
+          const val = document.createElement("div");
+          val.className = "stat-val";
+          val.textContent = `${Number(bal).toLocaleString()} ৳`;
+
+          box.append(lbl, val);
+          grid.appendChild(box);
+        });
+
+        $("fraudPayeeDisplay").textContent =
+          "Confirmed Fraud Payees: " + (state.fraudPayees.size ? Array.from(state.fraudPayees).join(", ") : "None");
+
+        const holdsSec = $("holdsSection");
+        const holdsList = $("holdsList");
+        clearChildren(holdsList);
+        if (state.openHolds.size > 0) {
+          holdsSec.classList.remove("hidden");
+          state.openHolds.forEach((h) => {
+            const row = document.createElement("div");
+            row.className = "hold-item";
+
+            const info = document.createElement("span");
+            info.textContent = `seq=${h.seq} · ${h.account_id} reserved ${h.amount.toLocaleString()} ৳` + (h.cp ? ` → ${h.cp}` : "");
+
+            const btns = document.createElement("div");
+            btns.style.display = "flex";
+            btns.style.gap = "6px";
+
+            const bFraud = document.createElement("button");
+            bFraud.type = "button";
+            bFraud.className = "btn-danger btn-sm";
+            bFraud.textContent = "Verdict: FRAUD";
+            bFraud.addEventListener("click", () => sendVerdict(h.seq, "FRAUD"));
+
+            const bLegit = document.createElement("button");
+            bLegit.type = "button";
+            bLegit.className = "btn-ok btn-sm";
+            bLegit.textContent = "Verdict: LEGIT";
+            bLegit.addEventListener("click", () => sendVerdict(h.seq, "LEGIT"));
+
+            btns.append(bFraud, bLegit);
+            row.append(info, btns);
+            holdsList.appendChild(row);
+          });
+        } else {
+          holdsSec.classList.add("hidden");
+        }
+      }
+
+      function renderTimeline() {
+        $("timelineCount").textContent = `${state.timeline.length} event${state.timeline.length === 1 ? "" : "s"}`;
+        $("timelineEmpty").classList.toggle("hidden", state.timeline.length > 0);
+        const list = $("timelineList");
+        clearChildren(list);
+
+        state.timeline.forEach((entry, i) => {
+          const row = document.createElement("div");
+          row.className = "tl-row" + (i === state.selectedIdx ? " selected" : "");
+          row.addEventListener("click", () => {
+            state.selectedIdx = i;
+            renderTimeline();
+            renderInspector(entry);
+          });
+
+          const cSeq = document.createElement("span");
+          cSeq.style.fontFamily = "var(--mono)";
+          cSeq.textContent = `#${entry.seq}`;
+
+          const cTyp = document.createElement("span");
+          cTyp.style.fontWeight = "600";
+          cTyp.textContent = entry.type;
+
+          const cBadge = document.createElement("span");
+          const dec = entry.status === 200 ? entry.resp.decision : `HTTP ${entry.status}`;
+          cBadge.className = "badge " + (entry.status === 200 ? `badge-${dec}` : "badge-ERR");
+          cBadge.textContent = dec;
+
+          const cReason = document.createElement("span");
+          cReason.className = "tl-reason muted";
+          if (entry.status === 200) {
+            const rs = (entry.resp.reason_codes || []).join(", ");
+            const bal = entry.resp.balance_after !== undefined && entry.resp.balance_after !== null
+              ? ` · bal ${Number(entry.resp.balance_after).toLocaleString()} ৳` : "";
+            cReason.textContent = `${rs}${bal}`;
+          } else {
+            cReason.textContent = entry.resp.error || "ERROR";
+          }
+
+          const cMs = document.createElement("span");
+          cMs.className = "muted";
+          cMs.style.textAlign = "right";
+          cMs.style.fontFamily = "var(--mono)";
+          cMs.textContent = `${entry.ms.toFixed(0)}ms`;
+
+          row.append(cSeq, cTyp, cBadge, cReason, cMs);
+          list.appendChild(row);
+        });
+      }
+
+      function renderInspector(entry) {
+        if (!entry) {
+          $("inspectorEmpty").classList.remove("hidden");
+          $("inspectorBody").classList.add("hidden");
+          return;
+        }
+        $("inspectorEmpty").classList.add("hidden");
+        $("inspectorBody").classList.remove("hidden");
+
+        const isOk = entry.status === 200;
+        const dec = isOk ? entry.resp.decision : `ERROR ${entry.status}`;
+        $("inspBadge").className = "badge " + (isOk ? `badge-${dec}` : "badge-ERR");
+        $("inspBadge").textContent = dec;
+        $("inspTitle").textContent = `seq=${entry.seq} · ${entry.type}`;
+        $("inspStatus").textContent = String(entry.status);
+        $("inspectorLatency").textContent = `${entry.ms.toFixed(1)} ms`;
+        $("inspBal").textContent =
+          isOk && entry.resp.balance_after !== undefined && entry.resp.balance_after !== null
+            ? `${Number(entry.resp.balance_after).toLocaleString()} ৳`
+            : "—";
+
+        if (isOk) {
+          $("inspExplanation").textContent = entry.resp.explanation || "Processed synchronously.";
+          $("inspReasons").textContent = (entry.resp.reason_codes || []).join(", ") || "NONE";
+          $("inspRules").textContent = (entry.resp.matched_rules || []).join(", ") || "—";
+          $("inspActions").textContent = entry.resp.actions && entry.resp.actions.length
+            ? entry.resp.actions.map((a) => `${a.type}(${a.account_id})`).join(", ")
+            : "—";
+        } else {
+          $("inspExplanation").textContent = `Rejected with ${entry.resp.error || "error"} (zero state mutation).`;
+          $("inspReasons").textContent = entry.resp.error || "ERROR";
+          $("inspRules").textContent = "—";
+          $("inspActions").textContent = "—";
+        }
+
+        const fWrap = $("inspFactsWrap");
+        const fGrid = $("inspFactsGrid");
+        clearChildren(fGrid);
+        const facts = isOk && entry.resp.facts ? Object.entries(entry.resp.facts) : [];
+        if (facts.length) {
+          fWrap.classList.remove("hidden");
+          facts.forEach(([k, v]) => {
+            const chip = document.createElement("div");
+            chip.className = "fact-chip";
+            const sk = document.createElement("span");
+            sk.className = "fact-k";
+            sk.textContent = k;
+            const sv = document.createElement("span");
+            sv.className = "fact-v";
+            sv.textContent = v === null ? "null" : String(v);
+            chip.append(sk, sv);
+            fGrid.appendChild(chip);
+          });
+        } else {
+          fWrap.classList.add("hidden");
+        }
+
+        $("inspReqJson").textContent = typeof entry.req === "string"
+          ? entry.req
+          : JSON.stringify(entry.req, null, 2);
+        $("inspRespJson").textContent = JSON.stringify(entry.resp, null, 2);
+      }
+
+      function applyLedgerFromResponse(ev, status, resp) {
+        if (status !== 200 || !ev || typeof ev !== "object") return;
+        const seq = ev.seq;
+        // Skip duplicate re-application if seq was already seen locally
+        if (state.lastEventBySeq.has(seq)) return;
+        state.lastEventBySeq.set(seq, ev);
+
+        if (typeof resp.balance_after === "number" && ev.account_id) {
+          state.balances[ev.account_id] = resp.balance_after;
+        }
+        if (Array.isArray(resp.actions)) {
+          resp.actions.forEach((a) => {
+            if (a.type === "FREEZE") state.frozen.add(a.account_id);
+          });
+        }
+        if (ev.type === "TRANSFER" && resp.decision === "APPROVE" && ev.rail === "INTERNAL") {
+          const cp = ev.counterparty && ev.counterparty.account_id;
+          if (cp && cp in state.balances) state.balances[cp] += ev.amount;
+        }
+        if (resp.decision === "HOLD" && ev.account_id) {
+          state.openHolds.set(seq, {
+            seq,
+            account_id: ev.account_id,
+            amount: ev.amount,
+            rail: ev.rail || null,
+            cp: ev.counterparty ? ev.counterparty.account_id : null,
+          });
+        }
+        if (ev.type === "ANALYST_VERDICT") {
+          const h = state.openHolds.get(ev.ref_seq);
+          if (h) {
+            state.openHolds.delete(ev.ref_seq);
+            if (ev.verdict === "FRAUD") {
+              state.balances[h.account_id] += h.amount;
+            } else if (h.rail === "INTERNAL" && h.cp && h.cp in state.balances) {
+              state.balances[h.cp] += h.amount;
+            }
+          }
+          const refEv = state.lastEventBySeq.get(ev.ref_seq);
+          if (ev.verdict === "FRAUD" && refEv && refEv.type === "TRANSFER" && refEv.counterparty) {
+            state.fraudPayees.add(refEv.counterparty.account_id);
+          }
+        }
+      }
+
+      async function dispatchRaw(rawBody, metaType = "RAW", metaSeq = "?") {
+        const t0 = performance.now();
+        const res = await fetch("/decide", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: rawBody,
+        });
+        const ms = performance.now() - t0;
+        const resp = await res.json();
+        const entry = { seq: metaSeq, type: metaType, status: res.status, req: rawBody, resp, ms };
+        state.timeline.unshift(entry);
+        state.selectedIdx = 0;
+        renderTimeline();
+        renderInspector(entry);
+        renderBankState();
+        return { status: res.status, resp, ms };
+      }
+
+      async function dispatchEvent(ev, advanceSeq = true) {
+        state.lastPayload = ev;
+        const t0 = performance.now();
+        const res = await fetch("/decide", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(ev),
+        });
+        const ms = performance.now() - t0;
+        const resp = await res.json();
+        applyLedgerFromResponse(ev, res.status, resp);
+        if (res.status === 200 && advanceSeq) {
+          state.nextSeq = Math.max(state.nextSeq, ev.seq + 1);
+          state.minuteOffset += 2;
+        }
+        const entry = { seq: ev.seq, type: ev.type, status: res.status, req: ev, resp, ms };
+        state.timeline.unshift(entry);
+        state.selectedIdx = 0;
+        renderTimeline();
+        renderInspector(entry);
+        renderBankState();
+        return { status: res.status, resp, ms };
+      }
+
+      function currentCustomer() {
+        const [acctId, custId] = $("inpAccount").value.split("|");
+        const seg = $("inpSegment").value;
+        return {
+          acctId,
+          customer: {
+            id: custId,
+            segment: seg,
+            age_band: seg === "ELDERLY" ? "60+" : "26-35",
+            account_age_days: 1460,
+            last_active_days: 1,
+            avg_monthly_out: 30000,
+            home_geo: "Rajshahi",
+          },
+        };
+      }
+
+      function buildGuidedEvent() {
+        const typ = $("inpType").value;
+        const seq = Number($("inpSeq").value || state.nextSeq);
+        const ts = dhakaTs(state.minuteOffset);
+        const env = { session_id: state.sessionId, seq, ts, received_at: ts, type: typ };
+        const { acctId, customer } = currentCustomer();
+
+        if (typ === "SESSION_END" || typ === "SIM_SWAP") {
+          return typ === "SIM_SWAP" ? { ...env, customer } : env;
+        }
+        if (typ === "ANALYST_VERDICT") {
+          return {
+            ...env,
+            ref_seq: Number($("extraRefSeq")?.value || Math.max(2, seq - 1)),
+            verdict: $("extraVerdict")?.value || "FRAUD",
+          };
+        }
+        if (typ === "LOGIN") {
+          return {
+            ...env,
+            customer,
+            device_id: $("extraDev")?.value || "D-ff02",
+            geo: $("inpGeo").value || "Dhaka",
+            success: ($("extraSuccess")?.value || "false") === "true",
+          };
+        }
+        if (typ === "DEVICE_CHANGE") {
+          return {
+            ...env,
+            customer,
+            old_device_id: "D-OLD",
+            new_device_id: $("extraNewDev")?.value || "D-NEW",
+          };
+        }
+        if (typ === "PASSWORD_RESET") {
+          return {
+            ...env,
+            customer,
+            device_id: "D-ff02",
+            method: $("extraMethod")?.value || "CALL_CENTER",
+          };
+        }
+        if (typ === "BENEFICIARY_ADD") {
+          return {
+            ...env,
+            customer,
+            beneficiary: { account_id: $("extraBenId")?.value || "X-771", bank: "Eastern Bank", name: "Rakib Traders" },
+          };
+        }
+        const amt = Number($("inpAmount").value || 0);
+        if (typ === "SALARY_CREDIT") {
+          return { ...env, customer, account_id: acctId, amount: amt, source: $("extraSource")?.value || "Acme Corp" };
+        }
+        if (typ === "REMITTANCE_IN") {
+          return { ...env, customer, account_id: acctId, amount: amt, source_country: $("extraSrcCountry")?.value || "UAE" };
+        }
+        if (typ === "BILL_PAY") {
+          return { ...env, customer, account_id: acctId, amount: amt, biller_category: $("extraBiller")?.value || "ELECTRICITY" };
+        }
+        if (typ === "CARD_TXN") {
+          return {
+            ...env,
+            customer,
+            account_id: acctId,
+            amount: amt,
+            card_id: $("inpCardId").value || "CARD-99",
+            merchant: { id: "M-100", category: "ELECTRONICS", country: $("inpMerchCountry").value || "BD" },
+            entry_mode: $("inpEntryMode").value,
+          };
+        }
+        if (typ === "MFS_CASHOUT") {
+          return {
+            ...env,
+            customer,
+            account_id: acctId,
+            amount: amt,
+            agent_id: $("inpAgentId").value || "AG-101",
+            geo: $("inpGeo").value || "Dhaka",
+            memo: $("inpMfsMemo").value || null,
+          };
+        }
+        // TRANSFER
+        const fsRaw = $("inpIsNew").value;
+        return {
+          ...env,
+          customer,
+          account_id: acctId,
+          amount: amt,
+          rail: $("inpRail").value,
+          device_id: "D-ff02",
+          geo: $("inpGeo").value || "Dhaka",
+          counterparty: {
+            account_id: $("inpCpId").value || "X-771",
+            bank: "Eastern Bank",
+            name: "Rakib Traders",
+            first_seen: fsRaw === "null" ? null : fsRaw,
+          },
+          memo: $("inpMemo").value || null,
+        };
+      }
+
+      function updateTypeFields() {
+        const typ = $("inpType").value;
+        const isMoney = ["TRANSFER", "CARD_TXN", "MFS_CASHOUT", "BILL_PAY", "SALARY_CREDIT", "REMITTANCE_IN"].includes(typ);
+        $("grpMoney").classList.toggle("hidden", !isMoney);
+        $("grpGeoWrap").classList.toggle("hidden", !["TRANSFER", "MFS_CASHOUT", "LOGIN"].includes(typ));
+        $("grpTransfer").classList.toggle("hidden", typ !== "TRANSFER");
+        $("grpCard").classList.toggle("hidden", typ !== "CARD_TXN");
+        $("grpMfs").classList.toggle("hidden", typ !== "MFS_CASHOUT");
+
+        const extra = $("grpExtra");
+        clearChildren(extra);
+        extra.classList.add("hidden");
+
+        const addField = (lbl, id, el) => {
+          extra.classList.remove("hidden");
+          const wrap = document.createElement("label");
+          wrap.className = "field";
+          wrap.textContent = lbl;
+          el.id = id;
+          wrap.appendChild(el);
+          extra.appendChild(wrap);
+        };
+
+        if (typ === "LOGIN") {
+          const sel = document.createElement("select");
+          [["false", "Failed (success=false)"], ["true", "Succeeded (success=true)"]].forEach(([v, t]) => {
+            const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o);
+          });
+          addField("Login Outcome", "extraSuccess", sel);
+          const geo = document.createElement("input"); geo.type = "text"; geo.value = $("inpGeo").value;
+          geo.addEventListener("input", (e) => { $("inpGeo").value = e.target.value; });
+          addField("Login Geo City", "extraLoginGeo", geo);
+        } else if (typ === "ANALYST_VERDICT") {
+          const ref = document.createElement("input"); ref.type = "number"; ref.value = String(Math.max(2, state.nextSeq - 1));
+          addField("Target ref_seq", "extraRefSeq", ref);
+          const v = document.createElement("select");
+          ["FRAUD", "LEGIT"].forEach((opt) => { const o = document.createElement("option"); o.value = opt; o.textContent = opt; v.appendChild(o); });
+          addField("Analyst Verdict", "extraVerdict", v);
+        } else if (typ === "BILL_PAY") {
+          const b = document.createElement("input"); b.type = "text"; b.value = "ELECTRICITY";
+          addField("Biller Category", "extraBiller", b);
+        } else if (typ === "SALARY_CREDIT") {
+          const s = document.createElement("input"); s.type = "text"; s.value = "Acme Corp";
+          addField("Salary Source", "extraSource", s);
+        } else if (typ === "REMITTANCE_IN") {
+          const c = document.createElement("input"); c.type = "text"; c.value = "UAE";
+          addField("Source Country", "extraSrcCountry", c);
+        } else if (typ === "DEVICE_CHANGE") {
+          const d = document.createElement("input"); d.type = "text"; d.value = "D-NEW";
+          addField("New Device ID", "extraNewDev", d);
+        } else if (typ === "PASSWORD_RESET") {
+          const m = document.createElement("input"); m.type = "text"; m.value = "CALL_CENTER";
+          addField("Reset Method", "extraMethod", m);
+        } else if (typ === "BENEFICIARY_ADD") {
+          const ben = document.createElement("input"); ben.type = "text"; ben.value = "X-771";
+          addField("Beneficiary Account ID", "extraBenId", ben);
+        }
+
+        if (state.started) {
+          $("inpRawJson").value = JSON.stringify(buildGuidedEvent(), null, 2);
+        }
+      }
+
+      async function startSession() {
+        const sid = $("inpSessionId").value.trim() || newSessionId();
+        state.sessionId = sid;
+        $("inpSessionId").value = sid;
+        state.started = false;
+        state.nextSeq = 1;
+        state.minuteOffset = 0;
+        state.rulesetVer = 1;
+        const b1 = Number($("inpBal1").value || 0);
+        const b2 = Number($("inpBal2").value || 0);
+        state.balances = { "A-113": b1, "A-200": b2 };
+        state.frozen = new Set();
+        state.openHolds = new Map();
+        state.fraudPayees = new Set();
+        state.timeline = [];
+        state.lastEventBySeq = new Map();
+        state.lastPayload = null;
+
+        const ts = dhakaTs(0);
+        const ev = {
+          session_id: sid,
+          seq: 1,
+          ts,
+          received_at: ts,
+          type: "SESSION_START",
+          config: {
+            night_start: ts,
+            night_end: "2026-12-11T04:00:00+06:00",
+            hold_capacity_per_hour: Number($("inpHoldCap").value || 5),
+            gap_timeout_ms: 1500,
+            accounts: [
+              { account_id: "A-113", customer_id: "C-113", balance: b1 },
+              { account_id: "A-200", customer_id: "C-200", balance: b2 },
+            ],
+            rules: {
+              version: "R-1",
+              default: { decision: "APPROVE", reason: "NONE" },
+              rules: state.rules.map((r) => ({ ...r })),
+            },
+          },
+        };
+        const res = await dispatchEvent(ev);
+        if (res.status === 200) {
+          state.started = true;
+          $("rulesetVerLabel").textContent = "Live ruleset: R-1";
+          renderBankState();
+          updateTypeFields();
+          showToast(`Session ${sid} started (${res.ms.toFixed(0)} ms)`);
+        }
+      }
+
+      async function pushRulesUpdate() {
+        state.rulesetVer += 1;
+        const ver = `R-${state.rulesetVer}`;
+        const ts = dhakaTs(state.minuteOffset);
+        const ev = {
+          session_id: state.sessionId,
+          seq: state.nextSeq,
+          ts,
+          received_at: ts,
+          type: "RULES_UPDATE",
+          rules: {
+            version: ver,
+            default: { decision: "APPROVE", reason: "NONE" },
+            rules: state.rules.map((r) => ({ ...r })),
+          },
+        };
+        const res = await dispatchEvent(ev);
+        if (res.status === 200) {
+          $("rulesetVerLabel").textContent = `Live ruleset: ${ver}`;
+          showToast(`Updated ruleset to ${ver} (${res.ms.toFixed(0)} ms)`);
+        }
+      }
+
+      async function sendVerdict(refSeq, verdict) {
+        const ts = dhakaTs(state.minuteOffset);
+        const res = await dispatchEvent({
+          session_id: state.sessionId,
+          seq: state.nextSeq,
+          ts,
+          received_at: ts,
+          type: "ANALYST_VERDICT",
+          ref_seq: refSeq,
+          verdict,
+        });
+        if (res.status === 200) showToast(`Analyst verdict ${verdict} recorded for seq=${refSeq}`);
+      }
+
+      function resetAll(prefix = "UI") {
+        state.sessionId = newSessionId(prefix);
+        $("inpSessionId").value = state.sessionId;
+        state.started = false;
+        state.nextSeq = 1;
+        state.minuteOffset = 0;
+        state.balances = { "A-113": Number($("inpBal1").value || 80000), "A-200": Number($("inpBal2").value || 25000) };
+        state.frozen = new Set();
+        state.openHolds = new Map();
+        state.fraudPayees = new Set();
+        state.timeline = [];
+        state.lastEventBySeq = new Map();
+        state.lastPayload = null;
+        state.selectedIdx = -1;
+        $("rulesetVerLabel").textContent = "No ruleset loaded";
+        renderBankState();
+        renderTimeline();
+        renderInspector(null);
+      }
+
+      async function runNight0Preset() {
+        $("btnRunNight0").disabled = true;
+        try {
+          $("inpBal1").value = "80000";
+          $("inpHoldCap").value = "5";
+          state.rules = [
+            {
+              id: "R-ATO-02",
+              priority: 10,
+              enabled: true,
+              text: "If the customer's SIM was swapped 60 minutes ago or less, and it's a transfer to a payee they have never paid before, and on top of both of those either the amount is 50000 Taka or more or the account has already sent 1 or more outgoing payments (transfers, MFS cash-outs, card payments or bill payments) in the 10 minutes before this one, then decline it as an account takeover, freeze the account, and don't check any further rules."
+            }
+          ];
+          renderRules();
+          resetAll("N0");
+          const sid = state.sessionId;
+          const cust = { id: "C-113", segment: "SALARIED", age_band: "26-35", avg_monthly_out: 30000, home_geo: "Rajshahi", account_age_days: 1460, last_active_days: 1 };
+
+          // seq=1 SESSION_START
+          await dispatchEvent({
+            session_id: sid, seq: 1, ts: "2026-12-10T22:30:00+06:00", received_at: "2026-12-10T22:30:00+06:00",
+            type: "SESSION_START",
+            config: {
+              night_start: "2026-12-10T22:30:00+06:00", night_end: "2026-12-11T04:00:00+06:00",
+              hold_capacity_per_hour: 5, gap_timeout_ms: 1500,
+              accounts: [{ account_id: "A-113", customer_id: "C-113", balance: 80000 }, { account_id: "A-200", customer_id: "C-200", balance: 25000 }],
+              rules: { version: "R-1", default: { decision: "APPROVE", reason: "NONE" }, rules: state.rules },
+            }
+          });
+          state.started = true;
+
+          // seq=2 LOGIN failed
+          await dispatchEvent({
+            session_id: sid, seq: 2, ts: "2026-12-10T22:40:00+06:00", received_at: "2026-12-10T22:40:02+06:00",
+            type: "LOGIN", customer: cust, device_id: "D-ff02", geo: "Dhaka", success: false,
+          });
+
+          // OOO Wave [seq=4 SIM_SWAP first, seq=3 LOGIN failed 50ms later]
+          await Promise.all([
+            dispatchEvent({
+              session_id: sid, seq: 4, ts: "2026-12-10T23:05:00+06:00", received_at: "2026-12-10T23:05:04+06:00",
+              type: "SIM_SWAP", customer: cust,
+            }),
+            new Promise((r) => setTimeout(r, 50)).then(() => dispatchEvent({
+              session_id: sid, seq: 3, ts: "2026-12-10T23:03:00+06:00", received_at: "2026-12-10T23:06:10+06:00",
+              type: "LOGIN", customer: cust, device_id: "D-ff02", geo: "Dhaka", success: false,
+            })),
+          ]);
+
+          // seq=5 RULES_UPDATE -> R-2
+          state.rules = [
+            {
+              id: "R-ATO-02", priority: 10, enabled: true,
+              text: "Decline it as an account takeover and freeze the account when three things come together: the customer's latest SIM swap was 60 minutes ago or less, it's a transfer to a payee this customer has never paid before, and either the amount is at least 50000 Taka or this account already made at least 1 outgoing payment (a transfer, MFS cash-out, card payment or bill payment) in the 10 minutes before this one. Once that matches, don't check any further rules."
+            },
+            {
+              id: "R-ATO-03", priority: 20, enabled: true,
+              text: "If the customer has failed to log in 2 or more times in the 45 minutes before this event, and their SIM was swapped 60 minutes ago or less, hold it for the analysts as an account takeover, and keep checking the rest."
+            }
+          ];
+          renderRules();
+          await dispatchEvent({
+            session_id: sid, seq: 5, ts: "2026-12-10T23:10:00+06:00", received_at: "2026-12-10T23:10:00+06:00",
+            type: "RULES_UPDATE",
+            rules: { version: "R-2", default: { decision: "APPROVE", reason: "NONE" }, rules: state.rules },
+          });
+          $("rulesetVerLabel").textContent = "Live ruleset: R-2";
+
+          // seq=6 TRANSFER 15000 -> HOLD (R-ATO-03)
+          await dispatchEvent({
+            session_id: sid, seq: 6, ts: "2026-12-10T23:20:00+06:00", received_at: "2026-12-10T23:20:03+06:00",
+            type: "TRANSFER", customer: cust, account_id: "A-113", rail: "NPSB", device_id: "D-ff02", geo: "Dhaka",
+            counterparty: { account_id: "X-771", bank: "Eastern Bank", name: "Rakib Traders", first_seen: null },
+            amount: 15000, memo: "invest bonus",
+          });
+
+          // seq=7 SESSION_END
+          await dispatchEvent({
+            session_id: sid, seq: 7, ts: "2026-12-10T23:30:00+06:00", received_at: "2026-12-10T23:30:00+06:00",
+            type: "SESSION_END",
+          });
+
+          // Focus inspector on seq=6 TRANSFER for immediate inspection
+          const idx6 = state.timeline.findIndex((e) => e.seq === 6);
+          if (idx6 >= 0) {
+            state.selectedIdx = idx6;
+            renderTimeline();
+            renderInspector(state.timeline[idx6]);
+          }
+          showToast("Night 0 (P-03) completed! Inspecting seq=6 HOLD decision.");
+        } finally {
+          $("btnRunNight0").disabled = false;
+        }
+      }
+
+      async function runCardTestPreset() {
+        state.rules = [
+          {
+            id: "R-CARD-01", priority: 10, enabled: true,
+            text: "If both the number of earlier card payments of the same card whose amount is 100 Taka or less in the 10 minutes before this event is 2 or more and the amount is 2000 Taka or more, then decline it as card testing, freeze the account, and don't check any further rules."
+          }
+        ];
+        renderRules();
+        resetAll("CARD");
+        await startSession();
+        const cust = currentCustomer().customer;
+        for (const [s, off, amt] of [[2, 1, 50], [3, 3, 75], [4, 5, 5000]]) {
+          state.minuteOffset = off;
+          await dispatchEvent({
+            session_id: state.sessionId, seq: s, ts: dhakaTs(off), received_at: dhakaTs(off),
+            type: "CARD_TXN", customer: cust, account_id: "A-113", amount: amt, card_id: "CARD-99",
+            merchant: { id: "M-1", category: "DIGITAL", country: "US" }, entry_mode: "ONLINE",
+          });
+        }
+        // Try another payment on frozen A-113 -> ACCOUNT_FROZEN
+        await dispatchEvent({
+          session_id: state.sessionId, seq: 5, ts: dhakaTs(7), received_at: dhakaTs(7),
+          type: "TRANSFER", customer: cust, account_id: "A-113", amount: 500, rail: "NPSB", device_id: "D-1", geo: "Dhaka",
+          counterparty: { account_id: "X-9", bank: "DBBL", name: "User", first_seen: null }, memo: null,
+        });
+        showToast("Card testing triggered FREEZE + subsequent ACCOUNT_FROZEN!");
+      }
+
+      async function runBanglaPreset() {
+        state.rules = [
+          {
+            id: "R-SCAM-01", priority: 10, enabled: true,
+            text: 'If both the customer is an elderly customer and the memo contains any of these, ignoring case: "lottery", "বিনিয়োগ", then hold it for the analysts as social engineering scam, and keep checking the rest.'
+          }
+        ];
+        renderRules();
+        resetAll("SCAM");
+        $("inpSegment").value = "ELDERLY";
+        await startSession();
+        const { customer } = currentCustomer();
+        await dispatchEvent({
+          session_id: state.sessionId, seq: 2, ts: dhakaTs(4), received_at: dhakaTs(4),
+          type: "TRANSFER", customer, account_id: "A-113", amount: 20000, rail: "BEFTN", device_id: "D-1", geo: "Dhaka",
+          counterparty: { account_id: "X-SCAM", bank: "Trust Bank", name: "Agent", first_seen: null },
+          memo: "দ্রুত বিনিয়োগ করুন",
+        });
+        showToast("Elderly Bangla memo held — try clicking Verdict: FRAUD above!");
+      }
+
+      async function runChaosPreset() {
+        state.rules = [
+          {
+            id: "R-AMT-01", priority: 10, enabled: true,
+            text: "If the amount is 5000 Taka or more, then hold it for the analysts as mule activity, and keep checking the rest."
+          }
+        ];
+        renderRules();
+        resetAll("CHAOS");
+        await startSession();
+        const { customer } = currentCustomer();
+        // 1. Send invalid negative amount (400 INVALID_FIELD; does NOT consume seq=2)
+        await dispatchEvent({
+          session_id: state.sessionId, seq: 2, ts: dhakaTs(2), received_at: dhakaTs(2),
+          type: "TRANSFER", customer, account_id: "A-113", amount: -10, rail: "NPSB", device_id: "D-1", geo: "Dhaka",
+          counterparty: { account_id: "X-1", bank: "DBBL", name: "Test", first_seen: null }, memo: null,
+        }, false);
+        // 2. Drop seq=2, send seq=3 -> waits gap_timeout_ms (1500ms) and approves seq=3
+        const ev3 = {
+          session_id: state.sessionId, seq: 3, ts: dhakaTs(5), received_at: dhakaTs(5),
+          type: "TRANSFER", customer, account_id: "A-113", amount: 6000, rail: "NPSB", device_id: "D-1", geo: "Dhaka",
+          counterparty: { account_id: "X-1", bank: "DBBL", name: "Test", first_seen: null }, memo: null,
+        };
+        await dispatchEvent(ev3);
+        // 3. Late arrival of dropped seq=2 -> 409 STALE_SEQ
+        await dispatchEvent({
+          session_id: state.sessionId, seq: 2, ts: dhakaTs(2), received_at: dhakaTs(2),
+          type: "TRANSFER", customer, account_id: "A-113", amount: 1000, rail: "NPSB", device_id: "D-1", geo: "Dhaka",
+          counterparty: { account_id: "X-1", bank: "DBBL", name: "Test", first_seen: null }, memo: null,
+        }, false);
+        // 4. Duplicate seq=3 -> exact replay
+        await dispatchEvent({ ...ev3, received_at: dhakaTs(9) }, false);
+        // 5. Payload mismatch seq=3 -> 409 PAYLOAD_MISMATCH
+        await dispatchEvent({ ...ev3, amount: 6001 }, false);
+        showToast("Chaos preset finished: 400 -> 1.5s Gap -> 409 STALE -> Idempotent -> 409 MISMATCH!");
+      }
+
+      // Wire events
+      $("btnResetSession").addEventListener("click", () => resetAll("UI"));
+      $("btnAddRule").addEventListener("click", () => {
+        state.rules.push({
+          id: `R-NEW-${state.rules.length + 1}`,
+          priority: (state.rules.length + 1) * 10,
+          enabled: true,
+          text: "If the amount is 25000 Taka or more, then hold it for the analysts as mule activity, and keep checking the rest.",
+        });
+        renderRules();
+      });
+      $("btnStartSession").addEventListener("click", startSession);
+      $("btnUpdateRules").addEventListener("click", pushRulesUpdate);
+
+      $("composerTabs").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-mode]");
+        if (!btn) return;
+        const mode = btn.getAttribute("data-mode");
+        document.querySelectorAll("#composerTabs .tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        $("formComposer").classList.toggle("hidden", mode !== "form");
+        $("rawComposer").classList.toggle("hidden", mode !== "raw");
+        if (mode === "raw" && state.started) {
+          $("inpRawJson").value = JSON.stringify(buildGuidedEvent(), null, 2);
+        }
+      });
+
+      $("inpType").addEventListener("change", updateTypeFields);
+      $("btnSendEvent").addEventListener("click", () => dispatchEvent(buildGuidedEvent()));
+      $("btnSendDup").addEventListener("click", () => {
+        if (!state.lastPayload) return;
+        dispatchEvent({ ...state.lastPayload, received_at: dhakaTs(state.minuteOffset + 1) }, false);
+      });
+      $("btnSkipGap").addEventListener("click", () => {
+        state.nextSeq += 1;
+        state.minuteOffset += 2;
+        renderBankState();
+        showToast(`Skipped to seq=${state.nextSeq} (next event will trigger 1500ms gap wait!)`);
+      });
+      $("btnSendRaw").addEventListener("click", () => {
+        try {
+          const obj = JSON.parse($("inpRawJson").value);
+          dispatchEvent(obj, true);
+        } catch {
+          dispatchRaw($("inpRawJson").value, "RAW", "?");
+        }
+      });
+      $("btnBadJsonTest").addEventListener("click", () => dispatchRaw("{broken json", "MALFORMED", "?"));
+
+      $("btnRunNight0").addEventListener("click", runNight0Preset);
+      $("btnPresetCardTest").addEventListener("click", runCardTestPreset);
+      $("btnPresetBangla").addEventListener("click", runBanglaPreset);
+      $("btnPresetChaos").addEventListener("click", runChaosPreset);
+
+      // Initialize
+      state.sessionId = newSessionId("UI");
+      $("inpSessionId").value = state.sessionId;
+      renderRules();
+      renderBankState();
+      updateTypeFields();
+      checkHealth();
+      setInterval(checkHealth, 15000);
+    })();
+  </script>
+</body>
+</html>

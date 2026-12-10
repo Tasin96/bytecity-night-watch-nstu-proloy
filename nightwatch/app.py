@@ -7,11 +7,12 @@ import logging
 import os
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from nightwatch.compiler import RuleCompiler
 from nightwatch.session import Session
@@ -24,6 +25,8 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
 logger = logging.getLogger("nightwatch.app")
+_UI_PATH = Path(__file__).parent / "ui.html"
+_UI_HTML = _UI_PATH.read_text(encoding="utf-8") if _UI_PATH.exists() else ""
 
 
 def _reject_nonstandard_json_const(arg: str) -> Any:
@@ -54,8 +57,15 @@ def create_app(compiler: RuleCompiler | None = None) -> FastAPI:
     fastapi_app.state.compiler = active_compiler
 
     @fastapi_app.api_route("/", methods=["GET", "HEAD"])
-    async def root() -> dict[str, str]:
-        return {"status": "ok", "service": "night-watch"}
+    async def root(req: Request) -> Response:
+        accept = req.headers.get("accept", "").lower()
+        if req.method == "GET" and "text/html" in accept and _UI_HTML:
+            return HTMLResponse(content=_UI_HTML)
+        return JSONResponse(content={"status": "ok", "service": "night-watch"})
+
+    @fastapi_app.api_route("/ui", methods=["GET", "HEAD"])
+    async def ui_workbench() -> HTMLResponse:
+        return HTMLResponse(content=_UI_HTML)
 
     @fastapi_app.api_route("/health", methods=["GET", "HEAD"])
     async def health() -> dict[str, str]:
