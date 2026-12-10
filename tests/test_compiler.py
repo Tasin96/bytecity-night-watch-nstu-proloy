@@ -200,6 +200,23 @@ def test_deterministic_parser_conventions_not_in_contains_missing_types_bangla()
         {"fact": "unknown.risk_score", "op": "gt", "value": 80},
     )
 
+    # Window phrasing variants + "the current event does not count" + "success equals false"
+    t_variants = (
+        "If both the number of earlier logins of the same customer whose success equals false "
+        "in the last 25 minutes is 3 or more and the sum of earlier outgoing payments (transfers, "
+        "MFS cash-outs, card payments or bill payments) of the same account in the 30 minutes before "
+        "this event where the current event does not count is 20000 Taka or more, "
+        "then hold it for the analysts as account takeover, and keep checking the rest."
+    )
+    c_variants = parse_condition_deterministic(t_variants)
+    assert c_variants == {
+        "all": [
+            {"fact": "f.failed_25m", "op": "gte", "value": 3},
+            {"fact": "f.out_sum_30m", "op": "gte", "value": 20000},
+        ]
+    }
+    assert not lint_condition(t_variants, c_variants)
+
 
 def test_lint_edge_cases_age_band_and_built_in_thresholds():
     t_age = (

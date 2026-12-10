@@ -485,13 +485,15 @@ def _extract_op_and_value(clause: str, quotes: list[str]) -> tuple[str, Any, str
         _, best_op, best_val = max(num_candidates, key=lambda x: x[0])
         return best_op, best_val, clause
 
-    m_eq = re.search(r"\b(?:is equal to|equals)\s+(.+)$", clause, flags=re.IGNORECASE)
+    m_eq = list(re.finditer(r"\b(?:is equal to|equals)\s+(.+)$", clause, flags=re.IGNORECASE))
     if m_eq:
-        return "eq", _parse_value_token(m_eq.group(1), quotes), clause[: m_eq.start()]
+        last_m = m_eq[-1]
+        return "eq", _parse_value_token(last_m.group(1), quotes), clause[: last_m.start()]
 
-    m_is = re.search(r"\b(?:is|was)\s+(.+)$", clause, flags=re.IGNORECASE)
+    m_is = list(re.finditer(r"\b(?:is|was)\s+(.+)$", clause, flags=re.IGNORECASE))
     if m_is:
-        return "eq", _parse_value_token(m_is.group(1), quotes), clause[: m_is.start()]
+        last_m = m_is[-1]
+        return "eq", _parse_value_token(last_m.group(1), quotes), clause[: last_m.start()]
 
     return "eq", None, clause
 
@@ -500,10 +502,14 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
     """Map an atomic clause to an exact Rule Language leaf condition."""
     low = clause.lower()
 
-    # Check if clause explicitly refers to an unsupported window or concept
-    # Helper to extract window minutes like "in the 15 minutes before"
-    m_win = re.search(r"\bin the (\d+) minutes? before\b", low)
+    # Extract window minutes from "in the N minutes before" or "in/over the last/past N minutes"
+    m_win = re.search(r"\b(?:in|over) the (?:last |past )?(\d+) minutes?(?: before)?\b", low)
     win_n = int(m_win.group(1)) if m_win else None
+    counts_current = (
+        ("also counts" in low or "including this" in low or "including the current" in low)
+        and "does not count" not in low
+        and "doesn't count" not in low
+    )
 
     # --- 1. Feature family matches ---
     if "sim" in low and ("swapped" in low or "sim swap" in low):
@@ -524,7 +530,12 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
         if "minutes ago" in low or "since" in low:
             return {"fact": "f.mins_since_reset", "op": op, "value": val}
 
-    if "failed to log in" in low or "failed login" in low:
+    is_failed_login = (
+        "failed to log in" in low
+        or "failed login" in low
+        or ("login" in low and ("success equals false" in low or "success is false" in low))
+    )
+    if is_failed_login:
         if "same device" in low:
             if win_n == 30 or win_n is None:
                 return {"fact": "f.dev_fail_30m", "op": op, "value": val}
@@ -536,7 +547,12 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
         if "minutes ago" in low or "since" in low:
             return {"fact": "f.mins_since_fail", "op": op, "value": val}
 
-    if ("succeeded" in low or "successful login" in low or "logged in" in low) and ("minutes ago" in low or "since" in low):
+    if (
+        "succeeded" in low
+        or "successful login" in low
+        or "logged in" in low
+        or ("login" in low and ("success equals true" in low or "success is true" in low))
+    ) and ("minutes ago" in low or "since" in low):
         return {"fact": "f.mins_since_login", "op": op, "value": val}
 
     if ("different customer" in low or "different people" in low) and "same device" in low:
@@ -557,7 +573,7 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
         if "minutes ago" in low or "since" in low:
             return {"fact": "f.mins_since_out", "op": op, "value": val}
         if "sum" in low or "total" in low:
-            if win_n == 30 and ("including this" in low or "also counts" in low or "current event" in low):
+            if win_n == 30 and counts_current:
                 return {"fact": "f.out_sum_30m_inc", "op": op, "value": val}
             cand = f"f.out_sum_{win_n}m" if win_n else "unknown.out_sum"
             return {"fact": cand if cand in FEATURE_SPECS else f"unknown.out_sum_{win_n}m", "op": op, "value": val}
@@ -592,7 +608,7 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
 
     if "same card" in low:
         if is_max_word:
-            if win_n == 120 or "also counts" in low or "including" in low:
+            if win_n == 120 or (win_n != 30 and counts_current):
                 return {"fact": "f.card_max_120m", "op": op, "value": val}
             return {"fact": "f.card_max_30m" if win_n in (30, None) else f"unknown.card_max_{win_n}m", "op": op, "value": val}
         if "100" in low and ("at most 100" in low or "100 taka or less" in low or "100 or less" in low):
@@ -607,11 +623,11 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
         if win_n == 30:
             return {"fact": "f.cp_senders_30m", "op": op, "value": val}
         if win_n == 60:
-            if "does not count" in low or "doesn't count" in low or ("earlier" in low and "also counts" not in low):
+            if not counts_current and ("does not count" in low or "doesn't count" in low or "earlier" in low):
                 return {"fact": "f.payers_60m", "op": op, "value": val}
             return {"fact": "f.senders_to_cp_60m", "op": op, "value": val}
 
-    if ("last" in low or "latest" in low or "earlier" in low or "previous" in low) and "memo" in low:
+    if ("last" in low or "latest" in low or "earlier" in low or "previous" in low or "most recent" in low) and "memo" in low:
         if "mfs" in low or "outgoing" in low or "cash-out" in low or "cash out" in low:
             return {"fact": "f.last_out_memo", "op": op, "value": val}
         return {"fact": "f.last_memo", "op": op, "value": val}
@@ -648,7 +664,7 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
             val = True
         return {"fact": "counterparty.confirmed_fraud", "op": op, "value": val}
 
-    if "added this payee as a beneficiary" in low or "since adding" in low and "beneficiary" in low:
+    if "added this payee as a beneficiary" in low or ("beneficiary" in low and ("since" in low or "minutes" in low)):
         return {"fact": "counterparty.mins_since_beneficiary_add", "op": op, "value": val}
 
     # --- 3. Event fields ---
