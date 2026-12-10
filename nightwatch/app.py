@@ -53,7 +53,11 @@ def create_app(compiler: RuleCompiler | None = None) -> FastAPI:
     fastapi_app.state.sessions = sessions
     fastapi_app.state.compiler = active_compiler
 
-    @fastapi_app.get("/health")
+    @fastapi_app.api_route("/", methods=["GET", "HEAD"])
+    async def root() -> dict[str, str]:
+        return {"status": "ok", "service": "night-watch"}
+
+    @fastapi_app.api_route("/health", methods=["GET", "HEAD"])
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
