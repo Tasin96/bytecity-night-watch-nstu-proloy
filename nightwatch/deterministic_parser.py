@@ -36,7 +36,8 @@ def mask_quotes(text: str) -> tuple[str, list[str]]:
         quotes.append(raw)
         return f"__Q{idx}__"
 
-    masked = _QUOTE_RE.sub(_repl, text.replace("’", "'"))
+    # Mask quoted literals BEFORE normalizing curly apostrophes in unquoted prose
+    masked = _QUOTE_RE.sub(_repl, text).replace("’", "'")
     return masked, quotes
 
 
@@ -326,9 +327,8 @@ def _split_list_items(inner: str) -> list[str]:
     if len(and_parts) > 1:
         expanded: list[str] = []
         for idx, p in enumerate(and_parts):
-            if idx < len(and_parts) - 1 and "," in p and not re.search(r"(?:is one of|is none of|contains any)", p, re.IGNORECASE):
-                sub = _split_top_level_commas(p)
-                expanded.extend(sub)
+            if idx < len(and_parts) - 1 and "," in p:
+                expanded.extend(_split_top_level_commas(p))
             else:
                 expanded.append(p)
         return [x.strip(" ,.") for x in expanded if x.strip(" ,.")]
@@ -337,9 +337,8 @@ def _split_list_items(inner: str) -> list[str]:
     if len(or_parts) > 1:
         expanded_or: list[str] = []
         for idx, p in enumerate(or_parts):
-            if idx < len(or_parts) - 1 and "," in p and not re.search(r"(?:is one of|is none of|contains any)", p, re.IGNORECASE):
-                sub = _split_top_level_commas(p)
-                expanded_or.extend(sub)
+            if idx < len(or_parts) - 1 and "," in p:
+                expanded_or.extend(_split_top_level_commas(p))
             else:
                 expanded_or.append(p)
         return [x.strip(" ,.") for x in expanded_or if x.strip(" ,.")]

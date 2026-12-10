@@ -268,6 +268,31 @@ def test_deterministic_compiler_covers_all_keyword_families():
         assert not problems, f"{text} -> lint problems: {problems}"
 
 
+def test_curly_apostrophe_in_quotes_and_colon_list_with_contains_any():
+    t_curly = (
+        'If the customer’s memo contains any of these, ignoring case: "Cox’s Bazar", '
+        "then hold it for the analysts as social engineering scam, and keep checking the rest."
+    )
+    c_curly = parse_condition_deterministic(t_curly)
+    assert c_curly == {"fact": "event.memo", "op": "contains_any", "value": ["Cox’s Bazar"]}
+    assert not lint_condition(t_curly, c_curly)
+
+    t_colon = (
+        'If all of these: the memo contains any of these, ignoring case: "urgent", "bonus", '
+        "the customer's SIM was swapped 60 minutes ago or less, and the amount is 10000 Taka or more, "
+        "then decline it as account takeover, and don't check any further rules."
+    )
+    c_colon = parse_condition_deterministic(t_colon)
+    assert c_colon == {
+        "all": [
+            {"fact": "event.memo", "op": "contains_any", "value": ["urgent", "bonus"]},
+            {"fact": "f.mins_since_sim_swap", "op": "lte", "value": 60},
+            {"fact": "event.amount", "op": "gte", "value": 10000},
+        ]
+    }
+    assert not lint_condition(t_colon, c_colon)
+
+
 
 def test_lint_edge_cases_age_band_and_built_in_thresholds():
     t_age = (

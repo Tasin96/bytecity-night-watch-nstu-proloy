@@ -112,6 +112,10 @@ def test_inclusive_window_boundaries_and_inc_features():
     assert c_100.get("f.cust_amt_60m") == 6000    # LOGIN seq 5 has no amount and is skipped
     assert c_100.get("f.card_30m") is None        # TRANSFER has no card_id -> missing!
 
+    # Extra unlisted non-int "amount" field on LOGIN must not crash f.cust_amt_60m
+    hist_with_bad_login = [*hist, {**make_login(seq=9, ts="2026-12-10T22:09:00+06:00"), "amount": "ignored"}]
+    assert _ctx(cur_a100, hist_with_bad_login).get("f.cust_amt_60m") == 6000
+
 
 def test_every_single_one_of_the_49_features():
     cust = {**DEFAULT_CUSTOMER}

@@ -13,6 +13,7 @@ from nightwatch.keywords import (
     VALID_EVENT_FIELDS,
     FeatureSpec,
     get_path,
+    is_strict_int,
     type_tag,
 )
 
@@ -173,9 +174,10 @@ def compute_feature(spec: FeatureSpec, ctx: FactContext) -> Any:
     vals = [v for e in rows if (v := get_path(e, spec.field)) is not None]
 
     if spec.agg == "sum":
-        return sum(vals)
+        return sum(v for v in vals if is_strict_int(v))
     if spec.agg == "max":
-        return max(vals) if vals else None
+        num_vals = [v for v in vals if is_strict_int(v)]
+        return max(num_vals) if num_vals else None
     if spec.agg == "distinct":
         return len({(type_tag(v), v) for v in vals})
 
