@@ -137,7 +137,7 @@ docker run -d -p 8000:8000 --env-file .env --name nightwatch nightwatch
 
 ## Verification & Testing
 
-Run the full automated test suite (20 tests covering validation, strict operators, all 49 features, ledger/holds/verdicts, 30-way concurrency, OOO gap timeouts, session isolation, compiler lint/fallback, and Night 0 E2E):
+Run the full automated test suite (23 tests covering validation, strict operators, all 49 features, ledger/holds/verdicts, 30-way concurrency, OOO gap timeouts, session isolation, compiler lint/fallback, all 5 fraud families, and Night 0 E2E):
 
 ```bash
 python -m pytest -v
