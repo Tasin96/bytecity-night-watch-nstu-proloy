@@ -64,6 +64,8 @@ def parse_outcome(text: str) -> dict[str, Any]:
     stop_true = (
         "don't check any further rules" in low
         or "do not check any further rules" in low
+        or "don't check further rules" in low
+        or "do not check further rules" in low
     )
     stop_false = "keep checking the rest" in low
     stop: bool | None = True if stop_true else (False if stop_false else None)
@@ -683,15 +685,26 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
     if "biller" in low:
         return {"fact": "event.biller_category", "op": op, "value": val}
     if "segment" in low or any(w in low for w in ("elderly", "student", "salaried", "business", "expat")):
+        valid_segs = ("ELDERLY", "STUDENT", "SALARIED", "BUSINESS", "EXPAT_FAMILY", "GENERAL")
+        if not explicit_typed and val not in valid_segs:
+            val = None
         if val is None:
-            for seg in ("ELDERLY", "STUDENT", "SALARIED", "BUSINESS", "EXPAT_FAMILY", "GENERAL"):
+            for seg in valid_segs:
                 if seg.lower().replace("_", " ") in low:
                     val = seg
                     break
         return {"fact": "event.customer.segment", "op": op, "value": val}
-    if "age band" in low or "aged 60 or more" in low or any(b in low for b in ("18-25", "26-35", "36-45", "46-59", "60+")):
-        if "aged 60 or more" in low:
+    if "age band" in low or "aged 60 or more" in low or "aged 60 or older" in low or any(b in low for b in ("18-25", "26-35", "36-45", "46-59", "60+")):
+        if "aged 60 or more" in low or "aged 60 or older" in low:
             return {"fact": "event.customer.age_band", "op": "eq", "value": "60+"}
+        valid_bands = ("18-25", "26-35", "36-45", "46-59", "60+")
+        if not explicit_typed and val not in valid_bands:
+            val = None
+        if val is None:
+            for band in valid_bands:
+                if band in low:
+                    val = band
+                    break
         return {"fact": "event.customer.age_band", "op": op, "value": val}
     if "account was opened" in low or "account age" in low:
         return {"fact": "event.customer.account_age_days", "op": op, "value": val}
@@ -721,6 +734,24 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
         if val is None and op == "eq":
             val = "false" not in low and "failed" not in low
         return {"fact": "event.success", "op": op, "value": val}
+    if "event type" in low or "this event is" in low or "the event is" in low:
+        ev_map = {
+            "mfs cash-out": "MFS_CASHOUT",
+            "card payment": "CARD_TXN",
+            "bill payment": "BILL_PAY",
+            "incoming remittance": "REMITTANCE_IN",
+            "salary credit": "SALARY_CREDIT",
+            "device change": "DEVICE_CHANGE",
+            "password reset": "PASSWORD_RESET",
+            "beneficiary add": "BENEFICIARY_ADD",
+            "sim swap": "SIM_SWAP",
+            "analyst verdict": "ANALYST_VERDICT",
+            "transfer": "TRANSFER",
+            "login": "LOGIN",
+        }
+        if not explicit_typed and val not in ev_map.values():
+            val = next((code for phrase, code in ev_map.items() if phrase in low), val)
+        return {"fact": "event.type", "op": op, "value": val}
     if "old device" in low or "device before" in low:
         return {"fact": "event.old_device_id", "op": op, "value": val}
     if "new device" in low or "device after" in low:
@@ -732,6 +763,8 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
     if "agent" in low:
         return {"fact": "event.agent_id", "op": op, "value": val}
     if "verdict" in low:
+        if not explicit_typed and val not in ("FRAUD", "LEGIT"):
+            val = "FRAUD" if "fraud" in low else ("LEGIT" if "legit" in low else val)
         return {"fact": "event.verdict", "op": op, "value": val}
     if "ref_seq" in low or "earlier event the verdict" in low:
         return {"fact": "event.ref_seq", "op": op, "value": val}
@@ -741,8 +774,6 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
         return {"fact": "event.customer.id", "op": op, "value": val}
     if "geo" in low or "city" in low or "district" in low or "place" in low:
         return {"fact": "event.geo", "op": op, "value": val}
-    if "event type" in low or "this event is a" in low:
-        return {"fact": "event.type", "op": op, "value": val}
 
     # Unknown concept (Rule Language §1.6 item 5)
     slug = re.sub(r"[^a-z0-9]+", "_", low).strip("_")[:40] or "unmapped"

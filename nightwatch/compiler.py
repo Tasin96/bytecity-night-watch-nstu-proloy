@@ -137,7 +137,11 @@ def lint_condition(text: str, cond: Any, max_depth: int = 8) -> list[str]:
     # Collect numbers present in text outside quotes (mask age bands if age_band is used)
     num_scan_text = unquoted
     if "event.customer.age_band" in used_facts:
-        num_scan_text = re.sub(r"\b(?:18-25|26-35|36-45|46-59|60\+)\b", " ", num_scan_text)
+        num_scan_text = re.sub(
+            r"\b(?:18-25|26-35|36-45|46-59)\b|(?<!\w)60\+(?!\w)",
+            " ",
+            num_scan_text,
+        )
 
     text_nums: set[int] = set()
     for m in _NUMBER_RE.finditer(num_scan_text):

@@ -148,6 +148,19 @@ def test_deterministic_parser_conventions_not_in_contains_missing_types_bangla()
     }
     assert not lint_condition(t_empty_vals, c_empty_vals)
 
+    t_enum_prose = (
+        "If both the customer is an elderly customer and this event is a card payment, "
+        "then hold it for the analysts as dormant reactivation, and keep checking the rest."
+    )
+    c_enum_prose = parse_condition_deterministic(t_enum_prose)
+    assert c_enum_prose == {
+        "all": [
+            {"fact": "event.customer.segment", "op": "eq", "value": "ELDERLY"},
+            {"fact": "event.type", "op": "eq", "value": "CARD_TXN"},
+        ]
+    }
+    assert not lint_condition(t_enum_prose, c_enum_prose)
+
 
 def test_lint_edge_cases_age_band_and_built_in_thresholds():
     t_age = (
