@@ -12,6 +12,7 @@ from nightwatch.keywords import (
     MONEY_OUT,
     VALID_EVENT_FIELDS,
     FeatureSpec,
+    get_event_field,
     get_path,
     is_strict_int,
     type_tag,
@@ -43,7 +44,7 @@ class FactContext:
         if fact_name.startswith("event."):
             if fact_name not in VALID_EVENT_FIELDS:
                 return None
-            return get_path(self.cur, fact_name[6:])
+            return get_event_field(self.cur, fact_name[6:])
         if fact_name in BUILTIN_FACTS:
             return compute_builtin_fact(fact_name, self)
         spec = FEATURE_SPECS.get(fact_name)
@@ -64,7 +65,7 @@ def compute_builtin_fact(name: str, ctx: FactContext) -> Any:
         return ctx.cur_dt.hour if typ in MONEY_OUT else None
 
     if name == "txn.geo_is_home":
-        if typ not in MONEY_OUT:
+        if typ not in ("TRANSFER", "MFS_CASHOUT"):
             return None
         geo = cur.get("geo")
         home = get_path(cur, "customer.home_geo")
@@ -128,7 +129,7 @@ def compute_feature(spec: FeatureSpec, ctx: FactContext) -> Any:
     cur = ctx.cur
     kv: Any = None
     if spec.key is not None:
-        kv = get_path(cur, spec.key)
+        kv = get_event_field(cur, spec.key)
         if kv is None:
             return None
 
@@ -136,7 +137,7 @@ def compute_feature(spec: FeatureSpec, ctx: FactContext) -> Any:
         if ev["type"] not in spec.types:
             return False
         if spec.key is not None:
-            ev_kv = get_path(ev, spec.key)
+            ev_kv = get_event_field(ev, spec.key)
             if ev_kv is None or not _keys_equal(ev_kv, kv):
                 return False
         if spec.flt is not None and not spec.flt(ev):
@@ -147,7 +148,7 @@ def compute_feature(spec: FeatureSpec, ctx: FactContext) -> Any:
         for past in reversed(ctx.hist):
             if matches(past):
                 if spec.agg == "latest":
-                    return get_path(past, spec.field) if spec.field else None
+                    return get_event_field(past, spec.field) if spec.field else None
                 return (ctx.cur_t - past["_t"]) // 60
         return None
 
@@ -171,7 +172,7 @@ def compute_feature(spec: FeatureSpec, ctx: FactContext) -> Any:
         return len(rows)
 
     assert spec.field is not None
-    vals = [v for e in rows if (v := get_path(e, spec.field)) is not None]
+    vals = [v for e in rows if (v := get_event_field(e, spec.field)) is not None]
 
     if spec.agg == "sum":
         return sum(v for v in vals if is_strict_int(v))

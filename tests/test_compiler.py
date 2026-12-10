@@ -357,3 +357,115 @@ async def test_llm_retry_and_fallback_never_returns_422(monkeypatch):
     assert rule2.when == {"fact": "f.mins_since_sim_swap", "op": "lte", "value": 60}
     assert rule2.then.freeze is True
     assert rule2.stop is True
+
+
+def test_deterministic_parser_inner_filters_not_scoping_and_unknown_windows():
+    # Inner `is missing or null` inside f.out_new_sum_90m must NOT hijack outer gte 50000
+    t_new_sum = (
+        "If the sum of event.amount over the earlier transfers of the same account whose "
+        "first_seen is missing or null in the 90 minutes before this event is 50000 Taka or more, "
+        "then hold it for the analysts as mule activity, and keep checking the rest."
+    )
+    c_new_sum = parse_condition_deterministic(t_new_sum)
+    assert c_new_sum == {"fact": "f.out_new_sum_90m", "op": "gte", "value": 50000}
+    assert not lint_condition(t_new_sum, c_new_sum)
+
+    # Inner `at most 100` inside f.small_card_10m must NOT hijack outer exact equality `is 2`
+    t_small_eq = (
+        "If the number of earlier card payments of the same card whose amount is at most 100 "
+        "in the 10 minutes before this event is 2, then hold it as card testing, and keep checking the rest."
+    )
+    c_small_eq = parse_condition_deterministic(t_small_eq)
+    assert c_small_eq == {"fact": "f.small_card_10m", "op": "eq", "value": 2}
+    assert not lint_condition(t_small_eq, c_small_eq)
+
+    # Inner `equals false` inside f.failed_logins_30m must NOT hijack outer `is 0` or `is the string "0"`
+    t_fail_zero = (
+        'If the number of earlier logins of the same customer whose success equals false '
+        'in the 30 minutes before this event is the string "0", approve it with no fraud reason, and keep checking the rest.'
+    )
+    c_fail_zero = parse_condition_deterministic(t_fail_zero)
+    assert c_fail_zero == {"fact": "f.failed_logins_30m", "op": "eq", "value": "0"}
+    assert not lint_condition(t_fail_zero, c_fail_zero)
+
+    # "it is not the case that both ... and ..., and C" keeps C outside the negation
+    t_not_outer = (
+        'If it is not the case that both the merchant\'s country is "BD" and the payee is new, '
+        "and the amount is 5000 Taka or more, then decline it as card testing, and don't check any further rules."
+    )
+    c_not_outer = parse_condition_deterministic(t_not_outer)
+    assert c_not_outer == {
+        "all": [
+            {
+                "not": {
+                    "all": [
+                        {"fact": "event.merchant.country", "op": "eq", "value": "BD"},
+                        {"fact": "counterparty.is_new", "op": "eq", "value": True},
+                    ]
+                }
+            },
+            {"fact": "event.amount", "op": "gte", "value": 5000},
+        ]
+    }
+    assert not lint_condition(t_not_outer, c_not_outer)
+
+    # Usual city without "home" -> event.customer.home_geo; device after -> f.new_device
+    t_home_dev = (
+        'If both the customer\'s usual city or district is "Dhaka" '
+        'and the device after the change from the latest earlier device change is "D-NEW", '
+        "then approve it with no fraud reason, and keep checking the rest."
+    )
+    c_home_dev = parse_condition_deterministic(t_home_dev)
+    assert c_home_dev == {
+        "all": [
+            {"fact": "event.customer.home_geo", "op": "eq", "value": "Dhaka"},
+            {"fact": "f.new_device", "op": "eq", "value": "D-NEW"},
+        ]
+    }
+
+    # Unsupported windows must map to unknown.* rather than leaking event.agent_id / event.card_id / counterparty
+    t_unk_mfs = (
+        "If the number of earlier MFS cash-outs through a mobile financial services agent "
+        "in the 30 minutes before this event is 2 or more, hold it as mule activity, and keep checking the rest."
+    )
+    assert parse_condition_deterministic(t_unk_mfs)["fact"].startswith("unknown.")
+
+    t_unk_cp = (
+        "If the number of distinct accounts sending transfers to the same payee "
+        "in the 20 minutes before this event is 3 or more, hold it as mule activity, and keep checking the rest."
+    )
+    assert parse_condition_deterministic(t_unk_cp)["fact"].startswith("unknown.")
+
+    t_unk_card = (
+        "If the number of earlier card payments of the same card "
+        "in the 45 minutes before this event is 2 or more, hold it as card testing, and keep checking the rest."
+    )
+    assert parse_condition_deterministic(t_unk_card)["fact"].startswith("unknown.")
+
+
+@pytest.mark.asyncio
+async def test_llm_timeout_short_circuits_cleanly_within_budget(monkeypatch):
+    import asyncio as _asyncio
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-fake")
+    compiler = RuleCompiler(timeout_seconds=0.6, total_budget_seconds=1.0)
+    calls = 0
+
+    async def slow_call(provider, api_key, model, user_text):
+        nonlocal calls
+        calls += 1
+        await _asyncio.sleep(1.5)
+        return {"when": {"all": []}}
+
+    compiler._call_provider = AsyncMock(side_effect=slow_call)  # type: ignore[method-assign]
+    rule = await compiler.compile_rule(
+        {
+            "id": "R-TO",
+            "priority": 10,
+            "enabled": True,
+            "text": "If the amount is 9000 Taka or more, hold it as mule activity, and keep checking the rest.",
+        }
+    )
+    # Remaining budget after 0.6s timeout is ~0.4s (< 1.5s), so it breaks immediately to deterministic parser
+    assert calls == 1
+    assert rule.when == {"fact": "event.amount", "op": "gte", "value": 9000}

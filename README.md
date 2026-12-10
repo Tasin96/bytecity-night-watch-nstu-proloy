@@ -19,7 +19,7 @@ Night Watch is a real-time fraud rule engine exposing `GET /`, `GET /health` (bo
 │   ├── pipeline.py              # Money pipeline (steps 1-7), holds, freezes, ANALYST_VERDICT
 │   ├── engine.py                # Strict operators, AST evaluator, priority/stop combiner, fact echo
 │   ├── features.py              # Table-driven 49-feature engine + 8 built-in facts (Dhaka clock, reverse scan)
-│   ├── keywords.py              # Authoritative Rule Language §2 keyword table & enums
+│   ├── keywords.py              # Authoritative Rule Language §2 keyword table, enums & §7.3 schema fields
 │   ├── models.py              # Typed domain dataclasses (CompiledRule, Ruleset, Hold)
 │   ├── compiler.py              # Parallel LLM rule compiler, lint validator, retry, dedup & caching
 │   ├── deterministic_parser.py  # Deterministic outcome parser & Rule Language §1.7 fallback parser
@@ -162,7 +162,7 @@ POST /decide
 
 ## Verification & Testing
 
-Run the full automated test suite (26 tests covering validation, strict operators, all 49 features, ledger/holds/verdicts, 30-way concurrency, OOO gap timeouts, disconnect shielding, session isolation, compiler lint/fallback, >32-bit & midnight rollovers, multi-night chaos, all 5 fraud families, and Night 0 E2E):
+Run the full automated test suite (31 tests covering validation, unlisted-field isolation, strict operators, all 49 features, ledger/holds/verdicts, 30-way concurrency, OOO gap timeouts, disconnect shielding, session isolation, compiler lint/fallback/timeouts, >32-bit & midnight rollovers, multi-night chaos, all 5 fraud families, and Night 0 E2E):
 
 ```bash
 python -m pytest -v

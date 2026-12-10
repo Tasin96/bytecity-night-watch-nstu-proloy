@@ -53,6 +53,34 @@ MONEY_OUT: frozenset[str] = frozenset({"TRANSFER", "MFS_CASHOUT", "CARD_TXN", "B
 MONEY_EVENTS: frozenset[str] = MONEY_IN | MONEY_OUT
 OUT4: tuple[str, ...] = ("TRANSFER", "MFS_CASHOUT", "CARD_TXN", "BILL_PAY")
 
+# Top-level event fields defined per event type in Problem Statement §7.3.
+# Unlisted fields that appear on an event must be ignored (§7.2).
+EVENT_ALLOWED_TOP_FIELDS: dict[str, frozenset[str]] = {
+    "ANALYST_VERDICT": frozenset({"type", "ref_seq", "verdict"}),
+    "BENEFICIARY_ADD": frozenset({"type", "customer", "beneficiary"}),
+    "BILL_PAY": frozenset({"type", "customer", "account_id", "amount", "biller_category"}),
+    "CARD_TXN": frozenset({"type", "customer", "account_id", "amount", "card_id", "merchant", "entry_mode"}),
+    "DEVICE_CHANGE": frozenset({"type", "customer", "old_device_id", "new_device_id"}),
+    "LOGIN": frozenset({"type", "customer", "device_id", "geo", "success"}),
+    "MFS_CASHOUT": frozenset({"type", "customer", "account_id", "amount", "agent_id", "geo", "memo"}),
+    "PASSWORD_RESET": frozenset({"type", "customer", "device_id", "method"}),
+    "REMITTANCE_IN": frozenset({"type", "customer", "account_id", "amount", "source_country"}),
+    "RULES_UPDATE": frozenset({"type", "rules"}),
+    "SALARY_CREDIT": frozenset({"type", "customer", "account_id", "amount", "source"}),
+    "SESSION_END": frozenset({"type"}),
+    "SESSION_START": frozenset({"type", "config"}),
+    "SIM_SWAP": frozenset({"type", "customer"}),
+    "TRANSFER": frozenset({"type", "customer", "account_id", "amount", "rail", "device_id", "geo", "counterparty", "memo"}),
+}
+
+def get_event_field(ev: dict[str, Any], dotted_path: str) -> Any:
+    """Read an event field only if its top-level key belongs to ev['type'] per §7.3."""
+    top = dotted_path.split(".", 1)[0]
+    allowed = EVENT_ALLOWED_TOP_FIELDS.get(ev.get("type", ""))
+    if allowed is not None and top not in allowed:
+        return None
+    return get_path(ev, dotted_path)
+
 ENUMS: dict[str, frozenset[str]] = {
     "rail": frozenset({"NPSB", "BEFTN", "RTGS", "INTERNAL"}),
     "entry_mode": frozenset({"ONLINE", "POS"}),

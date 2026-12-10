@@ -231,3 +231,40 @@ def test_every_single_one_of_the_49_features():
     cm = _ctx(cur_mfs, hist)
     assert cm.get("f.agents_90m") == 2
 
+
+def test_unlisted_fields_ignored_per_event_type():
+    cust = {**DEFAULT_CUSTOMER}
+    # Unlisted decoy fields matching another event's schema must be ignored per §7.2
+    hist = [
+        {**make_login(seq=2, ts="2026-12-10T22:05:00+06:00", success=True), "amount": 50000, "merchant": {"category": "LUXURY"}},
+        make_transfer(seq=3, ts="2026-12-10T22:08:00+06:00", account_id="A-100", amount=1500, cp_account_id="X-1"),
+    ]
+    cur_card = {
+        "session_id": "S-1",
+        "seq": 4,
+        "ts": "2026-12-10T22:10:00+06:00",
+        "received_at": "2026-12-10T22:10:00+06:00",
+        "type": "CARD_TXN",
+        "customer": cust,
+        "account_id": "A-100",
+        "amount": 500,
+        "card_id": "CARD-1",
+        "merchant": {"id": "M-1", "category": "GROCERY", "country": "BD"},
+        "entry_mode": "POS",
+        "geo": "Dhaka",          # CARD_TXN does not carry geo -> must be ignored!
+        "memo": "decoy memo",    # CARD_TXN does not carry memo -> must be ignored!
+    }
+    cc = _ctx(cur_card, hist)
+    assert cc.get("txn.geo_is_home") is None
+    assert cc.get("event.geo") is None
+    assert cc.get("event.memo") is None
+    # Unlisted integer "amount": 50000 on LOGIN seq 2 must be ignored in f.cust_amt_60m -> only transfer 1500 counted
+    assert cc.get("f.cust_amt_60m") == 1500
+
+    cur_tr = {
+        **make_transfer(seq=5, ts="2026-12-10T22:12:00+06:00", account_id="A-100", amount=1000, cp_account_id="X-2"),
+        "merchant": {"category": "GROCERY"},  # TRANSFER has no merchant -> must be ignored!
+    }
+    ct = _ctx(cur_tr, hist)
+    assert ct.get("event.merchant.category") is None
+

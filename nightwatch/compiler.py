@@ -138,8 +138,8 @@ def lint_condition(text: str, cond: Any, max_depth: int = 8) -> list[str]:
             if q not in used_strs:
                 problems.append(f"quoted string {q!r} missing from condition values")
 
-    # Collect numbers present in text outside quotes (mask age bands if age_band is used)
-    num_scan_text = unquoted
+    # Collect numbers present in text outside quotes (mask age bands & digit list headers)
+    num_scan_text = re.sub(r"\b\d+\s+things(?:\s+come\s+together)?\s*:", " ", unquoted, flags=re.IGNORECASE)
     if "event.customer.age_band" in used_facts:
         num_scan_text = re.sub(
             r"\b(?:18-25|26-35|36-45|46-59)\b|(?<!\w)60\+(?!\w)",
@@ -160,6 +160,10 @@ def lint_condition(text: str, cond: Any, max_depth: int = 8) -> list[str]:
     if "f.dev_big_60m" in used_facts:
         fact_nums.add(10000)
     if "f.small_card_10m" in used_facts:
+        fact_nums.add(100)
+    if "txn.amount_pct_of_monthly_avg" in used_facts and (
+        "100" in unquoted and ("*" in unquoted or "x 100" in unquoted.lower() or "times 100" in unquoted.lower())
+    ):
         fact_nums.add(100)
     if "event.customer.age_band" in used_facts:
         for ab in _AGE_BAND_NUMS:
@@ -396,6 +400,8 @@ class RuleCompiler:
                 )
             except Exception as exc:
                 logger.warning("LLM compile attempt %d failed (%s): %s", attempt + 1, provider, exc)
+                if isinstance(exc, asyncio.TimeoutError) and (self._total_budget - (time.monotonic() - start)) < 1.5:
+                    break
                 continue
 
             when = raw_json.get("when") if isinstance(raw_json, dict) else None
