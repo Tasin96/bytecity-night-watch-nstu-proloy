@@ -33,8 +33,10 @@ Night Watch is a real-time fraud rule engine exposing `GET /health` and `POST /d
 │   ├── test_sequencer.py        # Gap timeout, STALE_SEQ, PAYLOAD_MISMATCH, 30-way concurrency
 │   ├── test_isolation.py        # Multi-session isolation with overlapping IDs and seqs
 │   ├── test_compiler.py         # Outcome parsing, §1.7 conventions, 28-family matrix, lint, mocked LLM retry/fallback
+│   ├── test_chaos_stress.py     # >32-bit integers, Dhaka midnight rollover, 5-night concurrent chaos
 │   ├── test_full_e2e_scenarios.py # Multi-night E2E across all 5 fraud families + chaos conditions
 │   └── test_night0_e2e.py       # Full Night 0 E2E ASGI verification
+├── app.py                       # Root ASGI alias (`uvicorn app:app`)
 ├── Dockerfile                   # Single-worker container build (--workers 1)
 ├── Procfile                     # Single-worker PaaS start command (--workers 1)
 ├── render.yaml                  # Render blueprint with health check and single-worker container
@@ -135,9 +137,27 @@ docker run -d -p 8000:8000 --env-file .env --name nightwatch nightwatch
 
 ---
 
+## Request Lifecycle (Code Walkthrough)
+
+```text
+POST /decide
+  ├─► Raw JSON parse (reject NaN/non-object -> 400 MALFORMED_JSON)
+  ├─► validate_envelope / validate_event (no state mutation -> 400 errors)
+  └─► Session.submit(ev) [isolated per session_id]
+        ├─► duplicate seq -> cached response or 409 PAYLOAD_MISMATCH
+        ├─► seq < next_seq -> 409 STALE_SEQ
+        └─► buffer in pending[seq] (prewarm RULES_UPDATE if behind gap)
+              └─► under per-session asyncio.Lock, strictly in seq order:
+                    ├─► SESSION_START / RULES_UPDATE -> RuleCompiler (LLM + lint + §1.7 fallback)
+                    ├─► ANALYST_VERDICT -> release/capture hold + confirmed_fraud payee update
+                    └─► Money event -> credit -> frozen -> funds -> RuleEngine -> hold cap -> freeze -> ledger
+```
+
+---
+
 ## Verification & Testing
 
-Run the full automated test suite (23 tests covering validation, strict operators, all 49 features, ledger/holds/verdicts, 30-way concurrency, OOO gap timeouts, session isolation, compiler lint/fallback, all 5 fraud families, and Night 0 E2E):
+Run the full automated test suite (26 tests covering validation, strict operators, all 49 features, ledger/holds/verdicts, 30-way concurrency, OOO gap timeouts, session isolation, compiler lint/fallback, >32-bit & midnight rollovers, multi-night chaos, all 5 fraud families, and Night 0 E2E):
 
 ```bash
 python -m pytest -v
