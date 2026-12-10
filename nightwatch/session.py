@@ -97,11 +97,15 @@ class Session:
         # Speculatively pre-warm RULES_UPDATE compilation into the shared text cache
         # while waiting behind a gap or lock, keeping total response latency minimal.
         if ev["type"] == "RULES_UPDATE" and seq > self.next_seq:
-            task = asyncio.create_task(self.compiler.prewarm_ruleset(ev["rules"]))
-            self._bg_tasks.add(task)
-            task.add_done_callback(self._bg_tasks.discard)
-        await self._pump()
+            self._spawn_bg(self.compiler.prewarm_ruleset(ev["rules"]))
+        await asyncio.shield(self._spawn_bg(self._pump()))
         return await asyncio.shield(pending.fut)
+
+    def _spawn_bg(self, coro: Any) -> asyncio.Task[Any]:
+        task = asyncio.create_task(coro)
+        self._bg_tasks.add(task)
+        task.add_done_callback(self._bg_tasks.discard)
+        return task
 
     async def _pump(self) -> None:
         async with self.lock:
@@ -134,7 +138,7 @@ class Session:
                 loop = asyncio.get_running_loop()
                 self._gap_handle = loop.call_later(
                     self.gap_ms / 1000.0,
-                    lambda s=seq: asyncio.create_task(self._expire(s)),
+                    lambda s=seq: self._spawn_bg(self._expire(s)),
                 )
         else:
             if self._gap_handle is not None:

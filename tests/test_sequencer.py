@@ -219,3 +219,40 @@ async def test_speculative_prewarm_and_budget_stay_well_under_5s():
         assert elapsed < 0.45       # did NOT add 250ms on top of 300ms gap!
 
 
+@pytest.mark.asyncio
+async def test_client_disconnect_mid_compile_does_not_abort_session():
+    class SlowCompiler(RuleCompiler):
+        async def compile_ruleset(self, raw_ruleset):
+            await asyncio.sleep(0.15)
+            return await super().compile_ruleset(raw_ruleset)
+
+    app = create_app(compiler=SlowCompiler())
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        start_ev = make_session_start(
+            gap_timeout_ms=200,
+            rules=make_ruleset(
+                rules=[
+                    {
+                        "id": "R-1",
+                        "priority": 10,
+                        "enabled": True,
+                        "text": "If the amount is 5000 Taka or more, then hold it for the analysts as mule activity, and keep checking the rest.",
+                    }
+                ]
+            ),
+        )
+        t1 = asyncio.create_task(client.post("/decide", json=start_ev))
+        await asyncio.sleep(0.03)
+        t1.cancel()  # Simulate caller cancelling mid-compilation
+        with pytest.raises(asyncio.CancelledError):
+            await t1
+
+        # Wait briefly for shielded _pump to complete seq=1, then send seq=2
+        await asyncio.sleep(0.2)
+        r2 = await client.post("/decide", json=make_transfer(seq=2, amount=6000))
+        assert r2.status_code == 200
+        assert r2.json()["decision"] == "HOLD"
+        assert r2.json()["matched_rules"] == ["R-1"]
+
+
+
