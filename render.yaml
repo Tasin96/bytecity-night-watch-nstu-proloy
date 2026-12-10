@@ -2,14 +2,18 @@ services:
   - type: web
     name: night-watch
     runtime: docker
-    plan: starter
+    plan: free
     healthCheckPath: /health
     envVars:
       - key: PORT
         value: "8000"
+      - key: LLM_PROVIDER
+        value: openai
+      - key: LLM_MODEL
+        value: gpt-5.4-mini
       - key: LLM_TIMEOUT_SECONDS
-        value: "2.0"
+        value: "3.2"
       - key: LLM_TOTAL_BUDGET_SECONDS
-        value: "2.6"
-      - key: GEMINI_API_KEY
+        value: "3.8"
+      - key: OPENAI_API_KEY
         sync: false

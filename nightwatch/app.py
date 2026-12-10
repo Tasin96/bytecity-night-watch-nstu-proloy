@@ -41,8 +41,13 @@ def create_app(compiler: RuleCompiler | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        yield
-        await active_compiler.aclose()
+        import asyncio
+        warm_task = asyncio.create_task(active_compiler.warm_connection())
+        try:
+            yield
+        finally:
+            warm_task.cancel()
+            await active_compiler.aclose()
 
     fastapi_app = FastAPI(title="Night Watch Rule Engine", lifespan=lifespan)
     fastapi_app.state.sessions = sessions

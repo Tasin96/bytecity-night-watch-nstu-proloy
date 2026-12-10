@@ -191,9 +191,9 @@ class RuleCompiler:
         self._system_prompt = _load_system_prompt()
         self._cache: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
         self._inflight: dict[str, asyncio.Future[tuple[dict[str, Any], dict[str, Any]]]] = {}
-        self._timeout = timeout_seconds or float(os.getenv("LLM_TIMEOUT_SECONDS", "2.0"))
+        self._timeout = timeout_seconds or float(os.getenv("LLM_TIMEOUT_SECONDS", "3.2"))
         self._total_budget = total_budget_seconds or float(
-            os.getenv("LLM_TOTAL_BUDGET_SECONDS", "2.6")
+            os.getenv("LLM_TOTAL_BUDGET_SECONDS", "3.8")
         )
         self._client: httpx.AsyncClient | None = None
 
@@ -201,13 +201,36 @@ class RuleCompiler:
         if self._client is None or self._client.is_closed:
             timeout = httpx.Timeout(
                 timeout=self._timeout,
-                connect=min(0.8, self._timeout),
+                connect=min(1.0, self._timeout),
                 read=self._timeout,
                 write=1.0,
                 pool=0.5,
             )
             self._client = httpx.AsyncClient(timeout=timeout)
         return self._client
+
+    async def warm_connection(self) -> None:
+        """Warm TCP/TLS connection to the configured LLM provider without blocking startup."""
+        provider_info = self._detect_provider()
+        if provider_info is None:
+            return
+        provider, api_key, _ = provider_info
+        client = self._get_client()
+        try:
+            if provider == "openai":
+                await client.get(
+                    "https://api.openai.com/v1/models",
+                    headers={"Authorization": f"Bearer {api_key}"},
+                    timeout=1.5,
+                )
+            elif provider == "anthropic":
+                await client.get("https://api.anthropic.com/", timeout=1.5)
+            elif provider == "gemini":
+                await client.get("https://generativelanguage.googleapis.com/", timeout=1.5)
+            elif provider == "openrouter":
+                await client.get("https://openrouter.ai/api/v1/models", timeout=1.5)
+        except Exception:
+            pass
 
     def _detect_provider(self) -> tuple[str, str, str] | None:
         """Return (provider, api_key, model) or None if no LLM API key is configured."""
@@ -470,15 +493,21 @@ class RuleCompiler:
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         }
-        payload = {
+        payload: dict[str, Any] = {
             "model": model,
-            "temperature": 0.0,
             "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": self._system_prompt},
                 {"role": "user", "content": user_text},
             ],
         }
+        low_model = model.lower()
+        if provider == "openai" and low_model.startswith("gpt-5"):
+            # gpt-5* models cut latency >3x with reasoning_effort="none" and support temperature=0.0 only with "none"
+            payload["reasoning_effort"] = "none"
+            payload["temperature"] = 0.0
+        elif not (provider == "openai" and low_model.startswith(("o1", "o3", "o4"))):
+            payload["temperature"] = 0.0
         resp = await client.post(url, headers=headers, json=payload)
         resp.raise_for_status()
         data = resp.json()

@@ -108,8 +108,8 @@ Available variables:
 - `GEMINI_API_KEY` / `GOOGLE_API_KEY` / `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY` — set **one** key to enable LLM rule compilation (optional; deterministic fallback works offline).
 - `LLM_PROVIDER` — optional override (`gemini`, `anthropic`, `openai`, `openrouter`).
 - `LLM_MODEL` — optional model override for the selected provider.
-- `LLM_TIMEOUT_SECONDS` — per-call LLM HTTP timeout (default `2.0`, ensuring `/decide` finishes well under 5s).
-- `LLM_TOTAL_BUDGET_SECONDS` — total per-rule LLM compile budget including retry (default `2.6` before instant deterministic fallback).
+- `LLM_TIMEOUT_SECONDS` — per-call LLM HTTP timeout (default `3.2`, ensuring `/decide` finishes well under 5s).
+- `LLM_TOTAL_BUDGET_SECONDS` — total per-rule LLM compile budget including retry (default `3.8` before instant deterministic fallback).
 - `LOG_LEVEL` — logging level (default `INFO`).
 
 ### 3. Run Locally
