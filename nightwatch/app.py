@@ -67,6 +67,10 @@ def create_app(compiler: RuleCompiler | None = None) -> FastAPI:
     async def ui_workbench() -> HTMLResponse:
         return HTMLResponse(content=_UI_HTML)
 
+    @fastapi_app.get("/favicon.ico", include_in_schema=False)
+    async def favicon() -> Response:
+        return Response(status_code=204)
+
     @fastapi_app.api_route("/health", methods=["GET", "HEAD"])
     async def health() -> dict[str, str]:
         return {"status": "ok"}

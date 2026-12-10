@@ -850,6 +850,22 @@
         return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}+06:00`;
       }
 
+      function syncClockFromTs(tsStr) {
+        const parsedMs = Date.parse(tsStr);
+        if (Number.isNaN(parsedMs)) return;
+        const baseMs = Date.parse("2026-12-10T22:00:00+06:00");
+        const mins = Math.ceil((parsedMs - baseMs) / 60000);
+        if (mins + 2 > state.minuteOffset) {
+          state.minuteOffset = mins + 2;
+        }
+      }
+
+      function setPresetsBusy(busy) {
+        ["btnRunNight0", "btnPresetCardTest", "btnPresetBangla", "btnPresetChaos"].forEach((id) => {
+          $(id).disabled = busy;
+        });
+      }
+
       function showToast(msg) {
         const t = $("toast");
         t.textContent = msg;
@@ -897,6 +913,7 @@
 
           const idInp = document.createElement("input");
           idInp.type = "text";
+          idInp.name = `rule-id-${idx}`;
           idInp.value = r.id;
           idInp.style.width = "108px";
           idInp.style.padding = "4px 8px";
@@ -905,6 +922,7 @@
 
           const prioInp = document.createElement("input");
           prioInp.type = "number";
+          prioInp.name = `rule-prio-${idx}`;
           prioInp.value = r.priority;
           prioInp.style.width = "70px";
           prioInp.style.padding = "4px 8px";
@@ -919,6 +937,7 @@
           enLbl.style.cursor = "pointer";
           const enChk = document.createElement("input");
           enChk.type = "checkbox";
+          enChk.name = `rule-enabled-${idx}`;
           enChk.checked = r.enabled;
           enChk.style.width = "auto";
           enChk.addEventListener("change", (e) => { state.rules[idx].enabled = e.target.checked; });
@@ -939,6 +958,7 @@
           meta.append(left, delBtn);
 
           const ta = document.createElement("textarea");
+          ta.name = `rule-text-${idx}`;
           ta.value = r.text;
           ta.addEventListener("input", (e) => { state.rules[idx].text = e.target.value; });
 
@@ -1209,10 +1229,24 @@
         });
         const ms = performance.now() - t0;
         const resp = await res.json();
+        if (res.status === 200 && ev && ev.type === "SESSION_START" && ev.config) {
+          state.started = true;
+          state.sessionId = ev.session_id;
+          $("inpSessionId").value = ev.session_id;
+          if (Array.isArray(ev.config.accounts)) {
+            state.balances = {};
+            ev.config.accounts.forEach((a) => { state.balances[a.account_id] = a.balance; });
+          }
+          if (ev.config.rules && ev.config.rules.version) {
+            $("rulesetVerLabel").textContent = `Live ruleset: ${ev.config.rules.version}`;
+          }
+        } else if (res.status === 200 && ev && ev.type === "RULES_UPDATE" && ev.rules && ev.rules.version) {
+          $("rulesetVerLabel").textContent = `Live ruleset: ${ev.rules.version}`;
+        }
         applyLedgerFromResponse(ev, res.status, resp);
         if (res.status === 200 && advanceSeq) {
           state.nextSeq = Math.max(state.nextSeq, ev.seq + 1);
-          state.minuteOffset += 2;
+          syncClockFromTs(ev.ts);
         }
         const entry = { seq: ev.seq, type: ev.type, status: res.status, req: ev, resp, ms };
         state.timeline.unshift(entry);
@@ -1278,7 +1312,7 @@
           return {
             ...env,
             customer,
-            device_id: "D-ff02",
+            device_id: $("extraDev")?.value || "D-ff02",
             method: $("extraMethod")?.value || "CALL_CENTER",
           };
         }
@@ -1329,7 +1363,7 @@
           account_id: acctId,
           amount: amt,
           rail: $("inpRail").value,
-          device_id: "D-ff02",
+          device_id: $("extraDev")?.value || "D-ff02",
           geo: $("inpGeo").value || "Dhaka",
           counterparty: {
             account_id: $("inpCpId").value || "X-771",
@@ -1360,16 +1394,22 @@
           wrap.className = "field";
           wrap.textContent = lbl;
           el.id = id;
+          el.name = id;
           wrap.appendChild(el);
           extra.appendChild(wrap);
         };
 
-        if (typ === "LOGIN") {
+        if (typ === "TRANSFER") {
+          const dev = document.createElement("input"); dev.type = "text"; dev.value = "D-ff02";
+          addField("Device ID", "extraDev", dev);
+        } else if (typ === "LOGIN") {
           const sel = document.createElement("select");
           [["false", "Failed (success=false)"], ["true", "Succeeded (success=true)"]].forEach(([v, t]) => {
             const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o);
           });
           addField("Login Outcome", "extraSuccess", sel);
+          const dev = document.createElement("input"); dev.type = "text"; dev.value = "D-ff02";
+          addField("Device ID", "extraDev", dev);
           const geo = document.createElement("input"); geo.type = "text"; geo.value = $("inpGeo").value;
           geo.addEventListener("input", (e) => { $("inpGeo").value = e.target.value; });
           addField("Login Geo City", "extraLoginGeo", geo);
@@ -1392,6 +1432,8 @@
           const d = document.createElement("input"); d.type = "text"; d.value = "D-NEW";
           addField("New Device ID", "extraNewDev", d);
         } else if (typ === "PASSWORD_RESET") {
+          const dev = document.createElement("input"); dev.type = "text"; dev.value = "D-ff02";
+          addField("Device ID", "extraDev", dev);
           const m = document.createElement("input"); m.type = "text"; m.value = "CALL_CENTER";
           addField("Reset Method", "extraMethod", m);
         } else if (typ === "BENEFICIARY_ADD") {
@@ -1399,9 +1441,23 @@
           addField("Beneficiary Account ID", "extraBenId", ben);
         }
 
-        if (state.started) {
-          $("inpRawJson").value = JSON.stringify(buildGuidedEvent(), null, 2);
-        }
+        $("inpRawJson").value = state.started
+          ? JSON.stringify(buildGuidedEvent(), null, 2)
+          : JSON.stringify({
+              session_id: state.sessionId,
+              seq: 1,
+              ts: dhakaTs(0),
+              received_at: dhakaTs(0),
+              type: "SESSION_START",
+              config: {
+                night_start: dhakaTs(0),
+                night_end: "2026-12-11T04:00:00+06:00",
+                hold_capacity_per_hour: Number($("inpHoldCap").value || 5),
+                gap_timeout_ms: 1500,
+                accounts: [{ account_id: "A-113", customer_id: "C-113", balance: Number($("inpBal1").value || 80000) }],
+                rules: { version: "R-1", default: { decision: "APPROVE", reason: "NONE" }, rules: state.rules },
+              },
+            }, null, 2);
       }
 
       async function startSession() {
@@ -1513,7 +1569,7 @@
       }
 
       async function runNight0Preset() {
-        $("btnRunNight0").disabled = true;
+        setPresetsBusy(true);
         try {
           $("inpBal1").value = "80000";
           $("inpHoldCap").value = "5";
@@ -1603,94 +1659,108 @@
           }
           showToast("Night 0 (P-03) completed! Inspecting seq=6 HOLD decision.");
         } finally {
-          $("btnRunNight0").disabled = false;
+          setPresetsBusy(false);
         }
       }
 
       async function runCardTestPreset() {
-        state.rules = [
-          {
-            id: "R-CARD-01", priority: 10, enabled: true,
-            text: "If both the number of earlier card payments of the same card whose amount is 100 Taka or less in the 10 minutes before this event is 2 or more and the amount is 2000 Taka or more, then decline it as card testing, freeze the account, and don't check any further rules."
+        setPresetsBusy(true);
+        try {
+          state.rules = [
+            {
+              id: "R-CARD-01", priority: 10, enabled: true,
+              text: "If both the number of earlier card payments of the same card whose amount is 100 Taka or less in the 10 minutes before this event is 2 or more and the amount is 2000 Taka or more, then decline it as card testing, freeze the account, and don't check any further rules."
+            }
+          ];
+          renderRules();
+          resetAll("CARD");
+          await startSession();
+          const cust = currentCustomer().customer;
+          for (const [s, off, amt] of [[2, 1, 50], [3, 3, 75], [4, 5, 5000]]) {
+            await dispatchEvent({
+              session_id: state.sessionId, seq: s, ts: dhakaTs(off), received_at: dhakaTs(off),
+              type: "CARD_TXN", customer: cust, account_id: "A-113", amount: amt, card_id: "CARD-99",
+              merchant: { id: "M-1", category: "DIGITAL", country: "US" }, entry_mode: "ONLINE",
+            });
           }
-        ];
-        renderRules();
-        resetAll("CARD");
-        await startSession();
-        const cust = currentCustomer().customer;
-        for (const [s, off, amt] of [[2, 1, 50], [3, 3, 75], [4, 5, 5000]]) {
-          state.minuteOffset = off;
+          // Try another payment on frozen A-113 -> ACCOUNT_FROZEN
           await dispatchEvent({
-            session_id: state.sessionId, seq: s, ts: dhakaTs(off), received_at: dhakaTs(off),
-            type: "CARD_TXN", customer: cust, account_id: "A-113", amount: amt, card_id: "CARD-99",
-            merchant: { id: "M-1", category: "DIGITAL", country: "US" }, entry_mode: "ONLINE",
+            session_id: state.sessionId, seq: 5, ts: dhakaTs(7), received_at: dhakaTs(7),
+            type: "TRANSFER", customer: cust, account_id: "A-113", amount: 500, rail: "NPSB", device_id: "D-1", geo: "Dhaka",
+            counterparty: { account_id: "X-9", bank: "DBBL", name: "User", first_seen: null }, memo: null,
           });
+          showToast("Card testing triggered FREEZE + subsequent ACCOUNT_FROZEN!");
+        } finally {
+          setPresetsBusy(false);
         }
-        // Try another payment on frozen A-113 -> ACCOUNT_FROZEN
-        await dispatchEvent({
-          session_id: state.sessionId, seq: 5, ts: dhakaTs(7), received_at: dhakaTs(7),
-          type: "TRANSFER", customer: cust, account_id: "A-113", amount: 500, rail: "NPSB", device_id: "D-1", geo: "Dhaka",
-          counterparty: { account_id: "X-9", bank: "DBBL", name: "User", first_seen: null }, memo: null,
-        });
-        showToast("Card testing triggered FREEZE + subsequent ACCOUNT_FROZEN!");
       }
 
       async function runBanglaPreset() {
-        state.rules = [
-          {
-            id: "R-SCAM-01", priority: 10, enabled: true,
-            text: 'If both the customer is an elderly customer and the memo contains any of these, ignoring case: "lottery", "বিনিয়োগ", then hold it for the analysts as social engineering scam, and keep checking the rest.'
-          }
-        ];
-        renderRules();
-        resetAll("SCAM");
-        $("inpSegment").value = "ELDERLY";
-        await startSession();
-        const { customer } = currentCustomer();
-        await dispatchEvent({
-          session_id: state.sessionId, seq: 2, ts: dhakaTs(4), received_at: dhakaTs(4),
-          type: "TRANSFER", customer, account_id: "A-113", amount: 20000, rail: "BEFTN", device_id: "D-1", geo: "Dhaka",
-          counterparty: { account_id: "X-SCAM", bank: "Trust Bank", name: "Agent", first_seen: null },
-          memo: "দ্রুত বিনিয়োগ করুন",
-        });
-        showToast("Elderly Bangla memo held — try clicking Verdict: FRAUD above!");
+        setPresetsBusy(true);
+        try {
+          state.rules = [
+            {
+              id: "R-SCAM-01", priority: 10, enabled: true,
+              text: 'If both the customer is an elderly customer and the memo contains any of these, ignoring case: "lottery", "বিনিয়োগ", then hold it for the analysts as social engineering scam, and keep checking the rest.'
+            }
+          ];
+          renderRules();
+          resetAll("SCAM");
+          $("inpSegment").value = "ELDERLY";
+          await startSession();
+          const { customer } = currentCustomer();
+          await dispatchEvent({
+            session_id: state.sessionId, seq: 2, ts: dhakaTs(4), received_at: dhakaTs(4),
+            type: "TRANSFER", customer, account_id: "A-113", amount: 20000, rail: "BEFTN", device_id: "D-1", geo: "Dhaka",
+            counterparty: { account_id: "X-SCAM", bank: "Trust Bank", name: "Agent", first_seen: null },
+            memo: "দ্রুত বিনিয়োগ করুন",
+          });
+          showToast("Elderly Bangla memo held — try clicking Verdict: FRAUD above!");
+        } finally {
+          setPresetsBusy(false);
+        }
       }
 
       async function runChaosPreset() {
-        state.rules = [
-          {
-            id: "R-AMT-01", priority: 10, enabled: true,
-            text: "If the amount is 5000 Taka or more, then hold it for the analysts as mule activity, and keep checking the rest."
-          }
-        ];
-        renderRules();
-        resetAll("CHAOS");
-        await startSession();
-        const { customer } = currentCustomer();
-        // 1. Send invalid negative amount (400 INVALID_FIELD; does NOT consume seq=2)
-        await dispatchEvent({
-          session_id: state.sessionId, seq: 2, ts: dhakaTs(2), received_at: dhakaTs(2),
-          type: "TRANSFER", customer, account_id: "A-113", amount: -10, rail: "NPSB", device_id: "D-1", geo: "Dhaka",
-          counterparty: { account_id: "X-1", bank: "DBBL", name: "Test", first_seen: null }, memo: null,
-        }, false);
-        // 2. Drop seq=2, send seq=3 -> waits gap_timeout_ms (1500ms) and approves seq=3
-        const ev3 = {
-          session_id: state.sessionId, seq: 3, ts: dhakaTs(5), received_at: dhakaTs(5),
-          type: "TRANSFER", customer, account_id: "A-113", amount: 6000, rail: "NPSB", device_id: "D-1", geo: "Dhaka",
-          counterparty: { account_id: "X-1", bank: "DBBL", name: "Test", first_seen: null }, memo: null,
-        };
-        await dispatchEvent(ev3);
-        // 3. Late arrival of dropped seq=2 -> 409 STALE_SEQ
-        await dispatchEvent({
-          session_id: state.sessionId, seq: 2, ts: dhakaTs(2), received_at: dhakaTs(2),
-          type: "TRANSFER", customer, account_id: "A-113", amount: 1000, rail: "NPSB", device_id: "D-1", geo: "Dhaka",
-          counterparty: { account_id: "X-1", bank: "DBBL", name: "Test", first_seen: null }, memo: null,
-        }, false);
-        // 4. Duplicate seq=3 -> exact replay
-        await dispatchEvent({ ...ev3, received_at: dhakaTs(9) }, false);
-        // 5. Payload mismatch seq=3 -> 409 PAYLOAD_MISMATCH
-        await dispatchEvent({ ...ev3, amount: 6001 }, false);
-        showToast("Chaos preset finished: 400 -> 1.5s Gap -> 409 STALE -> Idempotent -> 409 MISMATCH!");
+        setPresetsBusy(true);
+        try {
+          state.rules = [
+            {
+              id: "R-AMT-01", priority: 10, enabled: true,
+              text: "If the amount is 5000 Taka or more, then hold it for the analysts as mule activity, and keep checking the rest."
+            }
+          ];
+          renderRules();
+          resetAll("CHAOS");
+          await startSession();
+          const { customer } = currentCustomer();
+          // 1. Send invalid negative amount (400 INVALID_FIELD; does NOT consume seq=2)
+          await dispatchEvent({
+            session_id: state.sessionId, seq: 2, ts: dhakaTs(2), received_at: dhakaTs(2),
+            type: "TRANSFER", customer, account_id: "A-113", amount: -10, rail: "NPSB", device_id: "D-1", geo: "Dhaka",
+            counterparty: { account_id: "X-1", bank: "DBBL", name: "Test", first_seen: null }, memo: null,
+          }, false);
+          // 2. Drop seq=2, send seq=3 -> waits gap_timeout_ms (1500ms) and holds seq=3
+          const ev3 = {
+            session_id: state.sessionId, seq: 3, ts: dhakaTs(5), received_at: dhakaTs(5),
+            type: "TRANSFER", customer, account_id: "A-113", amount: 6000, rail: "NPSB", device_id: "D-1", geo: "Dhaka",
+            counterparty: { account_id: "X-1", bank: "DBBL", name: "Test", first_seen: null }, memo: null,
+          };
+          await dispatchEvent(ev3);
+          // 3. Late arrival of dropped seq=2 -> 409 STALE_SEQ
+          await dispatchEvent({
+            session_id: state.sessionId, seq: 2, ts: dhakaTs(2), received_at: dhakaTs(2),
+            type: "TRANSFER", customer, account_id: "A-113", amount: 1000, rail: "NPSB", device_id: "D-1", geo: "Dhaka",
+            counterparty: { account_id: "X-1", bank: "DBBL", name: "Test", first_seen: null }, memo: null,
+          }, false);
+          // 4. Duplicate seq=3 -> exact replay
+          await dispatchEvent({ ...ev3, received_at: dhakaTs(9) }, false);
+          // 5. Payload mismatch seq=3 -> 409 PAYLOAD_MISMATCH
+          await dispatchEvent({ ...ev3, amount: 6001 }, false);
+          showToast("Chaos preset finished: 400 -> 1.5s Gap -> 409 STALE -> Idempotent -> 409 MISMATCH!");
+        } finally {
+          setPresetsBusy(false);
+        }
       }
 
       // Wire events
@@ -1714,8 +1784,8 @@
         document.querySelectorAll("#composerTabs .tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
         $("formComposer").classList.toggle("hidden", mode !== "form");
         $("rawComposer").classList.toggle("hidden", mode !== "raw");
-        if (mode === "raw" && state.started) {
-          $("inpRawJson").value = JSON.stringify(buildGuidedEvent(), null, 2);
+        if (mode === "raw") {
+          updateTypeFields();
         }
       });
 

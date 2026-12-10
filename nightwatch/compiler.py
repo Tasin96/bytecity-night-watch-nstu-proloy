@@ -165,6 +165,8 @@ def lint_condition(text: str, cond: Any, max_depth: int = 8) -> list[str]:
         "100" in unquoted and ("*" in unquoted or "x 100" in unquoted.lower() or "times 100" in unquoted.lower())
     ):
         fact_nums.add(100)
+        if "max(1" in unquoted.lower():
+            fact_nums.add(1)
     if "event.customer.age_band" in used_facts:
         for ab in _AGE_BAND_NUMS:
             if ab in unquoted:

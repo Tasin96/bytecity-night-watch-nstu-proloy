@@ -32,6 +32,9 @@ async def test_health_and_night0_e2e():
         assert "text/html" in ui_page.headers["content-type"]
         assert "/decide" in ui_page.text
 
+        fav = await client.get("/favicon.ico")
+        assert fav.status_code == 204
+
         health = await client.get("/health")
         assert health.status_code == 200
         assert health.json() == {"status": "ok"}
