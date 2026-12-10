@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: night-watch
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: LLM_TIMEOUT_SECONDS
+        value: "2.0"
+      - key: LLM_TOTAL_BUDGET_SECONDS
+        value: "2.6"
+      - key: GEMINI_API_KEY
+        sync: false

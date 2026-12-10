@@ -218,6 +218,46 @@ def test_deterministic_parser_conventions_not_in_contains_missing_types_bangla()
     assert not lint_condition(t_variants, c_variants)
 
 
+def test_deterministic_compiler_covers_all_keyword_families():
+    samples = [
+        ("If the customer's latest SIM swap was 30 minutes ago or less, hold it as account takeover, and keep checking the rest.", "f.mins_since_sim_swap"),
+        ("If the customer's latest device change was 15 minutes ago or less, hold it as account takeover, and keep checking the rest.", "f.mins_since_device_change"),
+        ("If the customer's latest password reset was 20 minutes ago or less, hold it as account takeover, and keep checking the rest.", "f.mins_since_reset"),
+        ("If the customer's latest failed login was 10 minutes ago or less, hold it as account takeover, and keep checking the rest.", "f.mins_since_fail"),
+        ("If it has been 5 minutes or less since the customer's latest successful login, hold it as account takeover, and keep checking the rest.", "f.mins_since_login"),
+        ("If the account's latest outgoing payment (transfers, MFS cash-outs, card payments or bill payments) was 2 minutes ago or less, hold it as mule activity, and keep checking the rest.", "f.mins_since_out"),
+        ("If the customer has failed to log in 2 or more times in the 60 minutes before this event, hold it as account takeover, and keep checking the rest.", "f.failed_logins_60m"),
+        ("If the number of earlier failed logins of the same device in the 30 minutes before this event is 3 or more, hold it as account takeover, and keep checking the rest.", "f.dev_fail_30m"),
+        ("If the number of different devices used in logins of the same customer in the 60 minutes before this event is 2 or more, hold it as account takeover, and keep checking the rest.", "f.devices_60m"),
+        ("If the number of different customer IDs among earlier logins or transfers of the same device in the 60 minutes before this event is 2 or more, hold it as mule activity, and keep checking the rest.", "f.dev_people_60m"),
+        ("If the number of earlier bill payments of the same account in the 20 minutes before this event is 3 or more, hold it as card testing, and keep checking the rest.", "f.bills_20m"),
+        ("If the number of earlier MFS cash-outs of the same account in the 10 minutes before this event is 2 or more, hold it as mule activity, and keep checking the rest.", "f.cashouts_10m"),
+        ("If the number of earlier MFS cash-outs of the same customer in the 60 minutes before this event is 4 or more, hold it as mule activity, and keep checking the rest.", "f.cash_count_60m"),
+        ("If the largest earlier MFS cash-out amount of the same account in the 45 minutes before this event is 15000 Taka or more, hold it as mule activity, and keep checking the rest.", "f.cash_max_45m"),
+        ("If the number of different MFS agents used by the same account in the 90 minutes before this event is 3 or more, hold it as mule activity, and keep checking the rest.", "f.agents_90m"),
+        ("If the number of earlier card payments of the same card in the 5 minutes before this event is 3 or more, hold it as card testing, and keep checking the rest.", "f.card_cnt_5m"),
+        ("If the number of earlier card payments of the same card in the 30 minutes before this event is 5 or more, hold it as card testing, and keep checking the rest.", "f.card_30m"),
+        ("If the largest earlier card payment amount of the same card in the 120 minutes before this event is 25000 Taka or more, hold it as card testing, and keep checking the rest.", "f.card_max_120m"),
+        ("If the largest earlier transfer amount of the same account in the 60 minutes before this event is 30000 Taka or more, hold it as mule activity, and keep checking the rest.", "f.tr_max_60m"),
+        ("If the sum of earlier transfers to payees the customer has never paid before in the 90 minutes before this event is 40000 Taka or more, hold it as mule activity, and keep checking the rest.", "f.out_new_sum_90m"),
+        ("If the customer's total transfer or login amount in the 60 minutes before this event is 50000 Taka or more, hold it as mule activity, and keep checking the rest.", "f.cust_amt_60m"),
+        ("If the number of different accounts sending transfers to the same payee in the 30 minutes before this event (current event also counts) is 3 or more, hold it as mule activity, and keep checking the rest.", "f.cp_senders_30m"),
+        ("If the number of different accounts sending earlier transfers to the same payee in the 60 minutes before this event where the current event does not count is 3 or more, hold it as mule activity, and keep checking the rest.", "f.payers_60m"),
+        ("If the customer's available balance just before this event is less than 1000 Taka, hold it as dormant reactivation, and keep checking the rest.", "account.balance"),
+        ("If the hour in Dhaka when this event happened is 2 or less, hold it as account takeover, and keep checking the rest.", "txn.hour"),
+        ("If the city where this event was made matches the customer's home city is false, hold it as account takeover, and keep checking the rest.", "txn.geo_is_home"),
+        ("If the customer first paid this payee 3 days ago or less, hold it as social engineering scam, and keep checking the rest.", "counterparty.first_seen_days"),
+        ("If 10 minutes or less have passed since the customer last added this payee as a beneficiary, hold it as account takeover, and keep checking the rest.", "counterparty.mins_since_beneficiary_add"),
+    ]
+    for text, expected_fact in samples:
+        cond = parse_condition_deterministic(text)
+        assert cond is not None, f"Failed to parse: {text}"
+        assert cond.get("fact") == expected_fact, f"{text} -> {cond}"
+        problems = lint_condition(text, cond)
+        assert not problems, f"{text} -> lint problems: {problems}"
+
+
+
 def test_lint_edge_cases_age_band_and_built_in_thresholds():
     t_age = (
         'If the customer\'s age band is one of these: "18-25", "60+", '

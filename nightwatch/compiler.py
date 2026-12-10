@@ -420,7 +420,10 @@ class RuleCompiler:
             resp = await client.post(url, json=payload)
             resp.raise_for_status()
             data = resp.json()
-            txt = data["candidates"][0]["content"]["parts"][0]["text"]
+            parts = data["candidates"][0]["content"]["parts"]
+            txt = "".join(
+                p["text"] for p in parts if isinstance(p, dict) and "text" in p and not p.get("thought")
+            )
             return _extract_json_object(txt)
 
         if provider == "anthropic":

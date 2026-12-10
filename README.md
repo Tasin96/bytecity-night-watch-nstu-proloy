@@ -32,9 +32,12 @@ Night Watch is a real-time fraud rule engine exposing `GET /health` and `POST /d
 │   ├── test_pipeline.py         # Ledger, holds, capacity, freezes, INTERNAL credits, verdicts
 │   ├── test_sequencer.py        # Gap timeout, STALE_SEQ, PAYLOAD_MISMATCH, 30-way concurrency
 │   ├── test_isolation.py        # Multi-session isolation with overlapping IDs and seqs
-│   ├── test_compiler.py         # Outcome parsing, §1.7 conventions, lint, mocked LLM retry/fallback
+│   ├── test_compiler.py         # Outcome parsing, §1.7 conventions, 28-family matrix, lint, mocked LLM retry/fallback
+│   ├── test_full_e2e_scenarios.py # Multi-night E2E across all 5 fraud families + chaos conditions
 │   └── test_night0_e2e.py       # Full Night 0 E2E ASGI verification
 ├── Dockerfile                   # Single-worker container build (--workers 1)
+├── Procfile                     # Single-worker PaaS start command (--workers 1)
+├── render.yaml                  # Render blueprint with health check and single-worker container
 ├── requirements.txt
 └── .env.example
 ```

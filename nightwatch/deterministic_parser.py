@@ -60,7 +60,7 @@ def parse_outcome(text: str) -> dict[str, Any]:
     ]
     reason = next((code for phrase, code in reasons if phrase in low), None)
 
-    freeze = ("freeze the account" in low) and (decision == "DECLINE")
+    freeze = bool(re.search(r"\bfreez(?:e|es|ing)\s+the\s+account\b", low)) and (decision == "DECLINE")
     stop_true = (
         "don't check any further rules" in low
         or "do not check any further rules" in low
@@ -157,9 +157,8 @@ def _split_top_level(s: str, sep_kind: str) -> list[str]:
     work = re.sub(r"\b(?:or more|or less|missing or null)\b", _stash, work, flags=re.IGNORECASE)
     # Protect event type pairs inside feature descriptions
     work = re.sub(
-        r"\b(?:transfers or MFS cash-outs|transfers or logins|logins or transfers|"
-        r"transfers, MFS cash-outs, card payments or bill payments|"
-        r"transfer, MFS cash-out, card payment or bill payment)\b",
+        r"\b(?:transfers? or MFS cash-outs?|transfers? or logins?|logins? or transfers?|"
+        r"transfers?, MFS cash-outs?, card payments? or bill payments?)\b",
         _stash,
         work,
         flags=re.IGNORECASE,

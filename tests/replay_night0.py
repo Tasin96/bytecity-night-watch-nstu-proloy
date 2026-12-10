@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -37,14 +38,20 @@ async def _send_one(
     url: str,
     delivery: dict[str, Any],
     delay: float = 0.0,
-) -> tuple[dict[str, Any], int, dict[str, Any]]:
+) -> tuple[dict[str, Any], int, dict[str, Any], float]:
     if delay > 0:
         await asyncio.sleep(delay)
-    resp = await client.post(url, json=delivery["event"], timeout=10.0)
-    return delivery, resp.status_code, resp.json()
+    t0 = time.perf_counter()
+    resp = await client.post(url, json=delivery["event"], timeout=5.0)
+    ms = (time.perf_counter() - t0) * 1000.0
+    return delivery, resp.status_code, resp.json(), ms
 
 
-async def replay_night0(client: httpx.AsyncClient, base_url: str = "http://test") -> list[tuple[int, str, list]]:
+async def replay_night0(
+    client: httpx.AsyncClient,
+    base_url: str = "http://test",
+    max_allowed_ms: float = 5000.0,
+) -> list[tuple[int, str, list]]:
     """Replay Night_Watch_Night_0.json deliveries and return list of (seq, type, failures)."""
     data = json.loads(NIGHT0_PATH.read_text(encoding="utf-8"))
     deliveries = data["deliveries"]
@@ -68,8 +75,10 @@ async def replay_night0(client: httpx.AsyncClient, base_url: str = "http://test"
             results = [await _send_one(client, url, d)]
             i += 1
 
-        for item, status, body in results:
+        for item, status, body, ms in results:
             bad = diff_expected(item, status, body)
+            if ms > max_allowed_ms:
+                bad.append(("latency_ms", f"<= {max_allowed_ms}", round(ms, 1)))
             if bad:
                 errors.append((item["event"]["seq"], item["event"]["type"], bad))
     return errors
@@ -78,14 +87,16 @@ async def replay_night0(client: httpx.AsyncClient, base_url: str = "http://test"
 async def _main() -> int:
     base = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000"
     async with httpx.AsyncClient() as client:
+        t0 = time.perf_counter()
         h = await client.get(f"{base.rstrip('/')}/health", timeout=10.0)
         print("HEALTH:", h.status_code, h.json())
         errs = await replay_night0(client, base)
+        total_ms = (time.perf_counter() - t0) * 1000.0
         if errs:
             for seq, typ, bad in errs:
                 print(f"FAIL seq={seq} type={typ}: {bad}")
             return 1
-        print("NIGHT 0 REPLAY: ALL PASSED (0 failures)")
+        print(f"NIGHT 0 REPLAY: ALL PASSED (0 failures, total={total_ms:.1f}ms)")
         return 0
 
 
