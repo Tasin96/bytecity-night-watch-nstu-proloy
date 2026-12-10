@@ -178,15 +178,30 @@ def lint_condition(text: str, cond: Any, max_depth: int = 8) -> list[str]:
 class RuleCompiler:
     """Compiles spoken English rules into executable CompiledRule ASTs."""
 
-    def __init__(self, timeout_seconds: float | None = None) -> None:
+    def __init__(
+        self,
+        timeout_seconds: float | None = None,
+        total_budget_seconds: float | None = None,
+    ) -> None:
         self._system_prompt = _load_system_prompt()
         self._cache: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
-        self._timeout = timeout_seconds or float(os.getenv("LLM_TIMEOUT_SECONDS", "4.0"))
+        self._inflight: dict[str, asyncio.Future[tuple[dict[str, Any], dict[str, Any]]]] = {}
+        self._timeout = timeout_seconds or float(os.getenv("LLM_TIMEOUT_SECONDS", "2.0"))
+        self._total_budget = total_budget_seconds or float(
+            os.getenv("LLM_TOTAL_BUDGET_SECONDS", "2.6")
+        )
         self._client: httpx.AsyncClient | None = None
 
     def _get_client(self) -> httpx.AsyncClient:
         if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(timeout=self._timeout)
+            timeout = httpx.Timeout(
+                timeout=self._timeout,
+                connect=min(0.8, self._timeout),
+                read=self._timeout,
+                write=1.0,
+                pool=0.5,
+            )
+            self._client = httpx.AsyncClient(timeout=timeout)
         return self._client
 
     def _detect_provider(self) -> tuple[str, str, str] | None:
@@ -223,6 +238,16 @@ class RuleCompiler:
                 return name, key, mod
         return None
 
+    async def prewarm_ruleset(self, raw_ruleset: dict[str, Any]) -> None:
+        """Speculatively compile enabled rules into the text cache while an event is buffered."""
+        try:
+            raw_rules = raw_ruleset.get("rules", [])
+            await asyncio.gather(
+                *(self.compile_rule(r) for r in raw_rules if isinstance(r, dict) and r.get("enabled"))
+            )
+        except Exception:
+            pass
+
     async def compile_ruleset(self, raw_ruleset: dict[str, Any]) -> Ruleset:
         """Compile all rules in a ruleset concurrently, returning sorted immutable Ruleset."""
         raw_rules: list[dict[str, Any]] = raw_ruleset["rules"]
@@ -239,7 +264,7 @@ class RuleCompiler:
         )
 
     async def compile_rule(self, raw_rule: dict[str, Any]) -> CompiledRule:
-        """Compile a single spoken English rule with caching, lint, and fallback."""
+        """Compile a single spoken English rule with caching, in-flight dedup, lint, and fallback."""
         rule_id: str = raw_rule["id"]
         priority: int = raw_rule["priority"]
         enabled: bool = raw_rule["enabled"]
@@ -260,9 +285,24 @@ class RuleCompiler:
         cached = self._cache.get(text)
         if cached is not None:
             when, outcome = cached
+        elif text in self._inflight:
+            when, outcome = await asyncio.shield(self._inflight[text])
         else:
-            when, outcome = await self._compile_text(text)
-            self._cache[text] = (when, outcome)
+            loop = asyncio.get_running_loop()
+            fut: asyncio.Future[tuple[dict[str, Any], dict[str, Any]]] = loop.create_future()
+            self._inflight[text] = fut
+            try:
+                res = await self._compile_text(text)
+                self._cache[text] = res
+                if not fut.done():
+                    fut.set_result(res)
+                when, outcome = res
+            except Exception as exc:
+                if not fut.done():
+                    fut.set_exception(exc)
+                raise
+            finally:
+                self._inflight.pop(text, None)
 
         dec = outcome["decision"] if outcome["decision"] in DECISIONS else "APPROVE"
         reason = outcome["reason"] if outcome["reason"] in REASON_CODES else "NONE"
@@ -318,8 +358,8 @@ class RuleCompiler:
 
         for attempt in range(2):
             elapsed = time.monotonic() - start
-            remaining = min(self._timeout, 6.0 - elapsed)
-            if remaining < 0.8:
+            remaining = min(self._timeout, self._total_budget - elapsed)
+            if remaining < 0.55:
                 break
             try:
                 raw_json = await asyncio.wait_for(

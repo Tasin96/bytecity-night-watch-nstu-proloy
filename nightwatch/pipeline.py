@@ -31,6 +31,8 @@ def _ack_copy() -> dict[str, Any]:
 
 
 def _record_history(sess: Session, ev: dict[str, Any], dt: datetime, t: int) -> None:
+    if sess.history and t < sess.history[-1]["_t"]:
+        sess.ts_monotonic = False
     sess.history.append({**ev, "_t": t, "_dt": dt})
     sess.processed_events[ev["seq"]] = ev
 
@@ -140,6 +142,7 @@ def _process_money_out(
         hist=sess.history,
         bal_before=sess.bal[acct],
         fraud_payees=sess.fraud_payees,
+        ts_monotonic=sess.ts_monotonic,
     )
     eng = evaluate_ruleset(sess.ruleset, ctx)
     decision = eng.decision

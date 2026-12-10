@@ -55,6 +55,7 @@ class Session:
         self.hold_used: dict[tuple[int, int, int, int], int] = {}
         self.fraud_payees: set[str] = set()
         self.history: list[dict[str, Any]] = []
+        self.ts_monotonic: bool = True
         self.processed_events: dict[int, dict[str, Any]] = {}
 
         default_cfg = config["rules"]["default"]
@@ -92,6 +93,10 @@ class Session:
         loop = asyncio.get_running_loop()
         pending = PendingEvent(ev=ev, digest=h, fut=loop.create_future())
         self.pending[seq] = pending
+        # Speculatively pre-warm RULES_UPDATE compilation into the shared text cache
+        # while waiting behind a gap or lock, keeping total response latency minimal.
+        if ev["type"] == "RULES_UPDATE" and seq > self.next_seq:
+            asyncio.create_task(self.compiler.prewarm_ruleset(ev["rules"]))
         await self._pump()
         return await asyncio.shield(pending.fut)
 

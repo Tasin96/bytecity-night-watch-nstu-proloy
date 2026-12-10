@@ -174,3 +174,48 @@ async def test_consecutive_missing_seqs_and_ooo_rules_update_before_transfer():
         assert res6.json()["decision"] == "HOLD"
         assert res6.json()["matched_rules"] == ["R-NEW"]
 
+
+@pytest.mark.asyncio
+async def test_speculative_prewarm_and_budget_stay_well_under_5s():
+    import time
+
+    class TimedCompiler(RuleCompiler):
+        def __init__(self):
+            super().__init__(timeout_seconds=0.8, total_budget_seconds=1.2)
+            self.calls = 0
+
+        async def _compile_text(self, text: str):
+            self.calls += 1
+            await asyncio.sleep(0.25)
+            return await super()._compile_text(text)
+
+    compiler = TimedCompiler()
+    app = create_app(compiler=compiler)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await client.post("/decide", json=make_session_start(gap_timeout_ms=300, rules=make_ruleset()))
+
+        # seq=2 missing (300ms gap), seq=3 is RULES_UPDATE with 2 identical texts -> prewarms & deduplicates during gap!
+        t0 = time.perf_counter()
+        r3 = await client.post(
+            "/decide",
+            json={
+                "session_id": "S-1",
+                "seq": 3,
+                "ts": "2026-12-10T22:08:00+06:00",
+                "received_at": "2026-12-10T22:08:00+06:00",
+                "type": "RULES_UPDATE",
+                "rules": make_ruleset(
+                    version="V2",
+                    rules=[
+                        {"id": "R-A", "priority": 10, "enabled": True, "text": "If the amount is 2000 Taka or more, then hold it for the analysts as mule activity, and keep checking the rest."},
+                        {"id": "R-B", "priority": 20, "enabled": True, "text": "If the amount is 2000 Taka or more, then hold it for the analysts as mule activity, and keep checking the rest."},
+                    ],
+                ),
+            },
+        )
+        elapsed = time.perf_counter() - t0
+        assert r3.status_code == 200
+        assert compiler.calls == 1  # deduplicated + prewarmed during the 300ms gap wait!
+        assert elapsed < 0.45       # did NOT add 250ms on top of 300ms gap!
+
+

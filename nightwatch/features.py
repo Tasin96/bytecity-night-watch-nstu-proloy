@@ -27,6 +27,7 @@ class FactContext:
     hist: list[dict[str, Any]]
     bal_before: int | None
     fraud_payees: set[str]
+    ts_monotonic: bool = False
     _cache: dict[str, Any] = field(default_factory=dict)
 
     def get(self, fact_name: str) -> Any:
@@ -152,7 +153,16 @@ def compute_feature(spec: FeatureSpec, ctx: FactContext) -> Any:
     assert spec.window_mins is not None
     t = ctx.cur_t
     lo = t - spec.window_mins * 60
-    rows = [e for e in ctx.hist if lo <= e["_t"] <= t and matches(e)]
+    if ctx.ts_monotonic:
+        rows: list[dict[str, Any]] = []
+        for e in reversed(ctx.hist):
+            et = e["_t"]
+            if et < lo:
+                break
+            if et <= t and matches(e):
+                rows.append(e)
+    else:
+        rows = [e for e in ctx.hist if lo <= e["_t"] <= t and matches(e)]
     if spec.include_current and matches(cur):
         rows.append(cur)
 
