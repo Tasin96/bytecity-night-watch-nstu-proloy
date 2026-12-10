@@ -3,80 +3,155 @@
 **Team:** `NSTU_Proloy`  
 **Event:** Byte City AI Hackathon · RUET CSE Fest 2K27 · Mission 01 (Online Preliminary)
 
-Night Watch is a deterministic, per-session serialized real-time fraud rule engine exposing `GET /health` and `POST /decide` over HTTP/JSON. It pairs a zero-AI deterministic execution core (sequencing, ledger, feature computation, strict Rule Language evaluation) with a hybrid LLM + deterministic Rule Language §1.7 compiler.
+Night Watch is a real-time fraud rule engine exposing `GET /health` and `POST /decide` over HTTP/JSON. It combines a **100% deterministic transaction core** (validation, per-session `seq` ordering, ledger accounting, built-in/windowed features, and strict Rule Language execution) with a **hybrid LLM + deterministic Rule Language §1.7 compiler** for translating spoken English fraud rules at `SESSION_START` and `RULES_UPDATE`.
 
 ---
 
-## Architecture
+## Architecture & Repository Layout
 
-- **HTTP & Validation (`nightwatch/app.py`, `nightwatch/validate.py`)**
-  - Parses raw JSON bodies without framework 422 overrides, emitting exact `400` codes (`MALFORMED_JSON`, `MISSING_FIELD`, `INVALID_FIELD`, `UNKNOWN_TYPE`, `UNKNOWN_SESSION`, `UNKNOWN_ACCOUNT`).
-  - Rejects invalid events before touching session state or consuming `seq` turns.
-- **Per-Session Sequencer & Idempotency (`nightwatch/session.py`)**
-  - Isolated state per `session_id`; strictly serialized by an `asyncio.Lock`.
-  - Buffers out-of-order events, arms a single `gap_timeout_ms` (1500 ms) timer per gap, returns `409 STALE_SEQ` for late dropped sequences, and enforces payload idempotency (`409 PAYLOAD_MISMATCH` on divergent payloads, canonical digest excluding `received_at`).
-- **Money Pipeline & Ledger (`nightwatch/pipeline.py`)**
-  - Implements steps 1–7: money-in credit (even on frozen accounts), frozen-account check, available-balance check, rule engine evaluation, Dhaka-hour hold capacity enforcement, freeze action execution, and reservation/capture/release semantics for `HOLD` and `ANALYST_VERDICT` (including `INTERNAL` transfers and `confirmed_fraud` payee tracking).
-- **Table-Driven Features & Rule Evaluator (`nightwatch/keywords.py`, `nightwatch/features.py`, `nightwatch/engine.py`)**
-  - Computes all 36 `event.*` fields, 8 built-in facts, and 49 `f.*` history features with inclusive window bounds `[t - W*60, t]`, Dhaka calendar math, and exact fact echoing for all enabled rules.
-  - Enforces strict JSON type comparisons (`bool != int`), NFC + case-insensitive `contains_any`, priority/codepoint tie-breaking, and `stop` flags.
-- **Hybrid Rule Compiler (`nightwatch/compiler.py`, `nightwatch/deterministic_parser.py`, `nightwatch/prompts/condition.md`)**
-  - Deterministically parses outcomes (`decision`, `reason`, `freeze`, `stop`) while ignoring quoted memo literals.
-  - Compiles enabled rules in parallel with text caching, supports Gemini, Anthropic, OpenAI, or OpenRouter via environment variables, runs `lint_condition` + 1 automatic feedback retry, and falls back to the deterministic Rule Language §1.7 parser so valid `SESSION_START` / `RULES_UPDATE` events never return `422`.
+```text
+.
+├── nightwatch/
+│   ├── app.py                   # FastAPI server (/health, /decide), raw JSON parsing, latency logging
+│   ├── validate.py              # Strict envelope & per-event validation -> exact 400 error codes
+│   ├── session.py               # Per-session isolated state, async lock, OOO sequencer & gap timer
+│   ├── pipeline.py              # Money pipeline (steps 1-7), holds, freezes, ANALYST_VERDICT
+│   ├── engine.py                # Strict operators, AST evaluator, priority/stop combiner, fact echo
+│   ├── features.py              # Table-driven 49-feature engine + 8 built-in facts (Dhaka clock)
+│   ├── keywords.py              # Authoritative Rule Language §2 keyword table & enums
+│   ├── models.py                # Typed domain dataclasses (CompiledRule, Ruleset, Hold)
+│   ├── compiler.py              # Parallel LLM rule compiler, lint validator, retry & caching
+│   ├── deterministic_parser.py  # Deterministic outcome parser & Rule Language §1.7 fallback parser
+│   └── prompts/condition.md     # System prompt & few-shot examples for condition compilation
+├── tests/
+│   ├── fixtures/Night_Watch_Night_0.json
+│   ├── replay_night0.py         # Async HTTP Night 0 replay harness (local or deployed URL)
+│   ├── test_validate.py         # All 400 error codes, strict int/bool/null/timestamp traps
+│   ├── test_engine.py           # Strict operators, type mismatches, priority ties, stop & fact echo
+│   ├── test_features.py         # All 49 features + 8 built-in facts + boundary inclusiveness
+│   ├── test_pipeline.py         # Ledger, holds, capacity, freezes, INTERNAL credits, verdicts
+│   ├── test_sequencer.py        # Gap timeout, STALE_SEQ, PAYLOAD_MISMATCH, 30-way concurrency
+│   ├── test_isolation.py        # Multi-session isolation with overlapping IDs and seqs
+│   ├── test_compiler.py         # Outcome parsing, §1.7 conventions, lint, mocked LLM retry/fallback
+│   └── test_night0_e2e.py       # Full Night 0 E2E ASGI verification
+├── Dockerfile                   # Single-worker container build (--workers 1)
+├── requirements.txt
+└── .env.example
+```
 
 ---
 
 ## Tech Stack & Open-Source Libraries
 
-- **Language / Runtime:** Python 3.11+ (single-process `uvicorn --workers 1`)
-- **Libraries:**
-  - `fastapi` — async HTTP server
-  - `uvicorn[standard]` — ASGI server
-  - `httpx` — async HTTP client for LLM compilation & replay testing
-  - `python-dotenv` — `.env` configuration loader
+- **Language / Runtime:** Python 3.11+ (tested on Python 3.14; containerized on `python:3.12-slim`)
+- **Concurrency Model:** Single-process `asyncio` event loop (`uvicorn --workers 1`) with per-session `asyncio.Lock` serialization
+- **Open-Source Libraries:**
+  - `fastapi` — HTTP routing (`GET /health`, `POST /decide`) using raw request bodies to control `400`/`409` JSON error contracts
+  - `uvicorn[standard]` — ASGI HTTP server
+  - `httpx` — async REST client for LLM provider calls and end-to-end replay testing
+  - `python-dotenv` — `.env` environment variable loading
   - `pytest`, `pytest-asyncio` — automated unit, concurrency, chaos, and Night 0 E2E tests
 
 ---
 
-## AI Tools Used
+## AI Models & Coding Assistants Used
 
-- **Development Assistance:** Antigravity (Google DeepMind agentic coding assistant) for architecture, implementation, verification, and test authoring.
-- **In-Service Rule Compilation (Optional / Configurable):** Supports Google Gemini (`gemini-2.5-flash`), Anthropic Claude (`claude-haiku-4-5-20251001`), OpenAI (`gpt-4.1-mini`), or OpenRouter via API keys in environment variables, paired with a deterministic Rule Language §1.7 fallback parser.
+### 1. Coding Assistant (Development)
+- **Antigravity (Google DeepMind agentic coding assistant, powered by Gemini):** Used during the contest build window for architecture design, module implementation, Rule Language §1.7 prompt/linter engineering, edge-case auditing, and writing the automated test suite.
+
+### 2. Runtime AI Models (Rule Compilation Only)
+No AI is used in the per-transaction decision path; once compiled, rules run deterministically. At `SESSION_START` and `RULES_UPDATE`, [nightwatch/compiler.py](nightwatch/compiler.py) supports compiling spoken English rule conditions (`when`) in parallel with `temperature=0`, strict `lint_condition` verification, and one automatic feedback retry using any configured provider:
+
+| Provider | Default Model | Env Variable |
+|---|---|---|
+| Google Gemini | `gemini-2.5-flash` | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) |
+| Anthropic Claude | `claude-haiku-4-5-20251001` | `ANTHROPIC_API_KEY` |
+| OpenAI | `gpt-4.1-mini` | `OPENAI_API_KEY` |
+| OpenRouter | `google/gemini-2.5-flash` | `OPENROUTER_API_KEY` |
+
+- **Deterministic Safety & Fallback:** Rule outcomes (`decision`, `reason`, `freeze`, `stop`) are always extracted deterministically with quoted memo strings masked ([nightwatch/deterministic_parser.py](nightwatch/deterministic_parser.py)). If no API key is configured or an LLM call fails/times out, the compiler falls back automatically to the deterministic Rule Language §1.7 parser so valid rulesets never emit `422`.
 
 ---
 
-## Setup & Local Run
+## Setup Instructions
+
+### 1. Clone & Install Dependencies
 
 ```bash
+git clone https://github.com/Tasin96/bytecity-night-watch-nstu-proloy.git
+cd bytecity-night-watch-nstu-proloy
+
 python -m venv .venv
-# Windows PowerShell: .venv\Scripts\Activate.ps1
-# Linux/macOS:       source .venv/bin/activate
+# Windows PowerShell:
+.venv\Scripts\Activate.ps1
+# Linux / macOS:
+# source .venv/bin/activate
+
 pip install -r requirements.txt
+```
 
-# Optional: configure an LLM API key for unseen phrasing generalization
-cp .env.example .env
+### 2. Configure Environment Variables
 
-# IMPORTANT: Run exactly ONE worker process because night state lives in memory
+Copy `.env.example` to `.env` (never commit `.env`):
+
+```bash
+# Windows PowerShell:
+Copy-Item .env.example .env
+# Linux / macOS:
+# cp .env.example .env
+```
+
+Available variables:
+- `GEMINI_API_KEY` / `GOOGLE_API_KEY` / `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY` — set **one** key to enable LLM rule compilation (optional; deterministic fallback works offline).
+- `LLM_PROVIDER` — optional override (`gemini`, `anthropic`, `openai`, `openrouter`).
+- `LLM_MODEL` — optional model override for the selected provider.
+- `LLM_TIMEOUT_SECONDS` — per-call HTTP timeout (default `4.0`, keeping total compilation well inside the 8s `/decide` budget).
+- `LOG_LEVEL` — logging level (default `INFO`).
+
+### 3. Run Locally
+
+> **Critical:** Always start Uvicorn with `--workers 1`. Session state lives in memory; multiple worker processes would split a `session_id` across processes.
+
+```bash
 uvicorn nightwatch.app:app --host 0.0.0.0 --port 8000 --workers 1
 ```
 
----
+Quick smoke check:
+```bash
+curl http://localhost:8000/health
+# {"status":"ok"}
+```
 
-## Verification
+### 4. Run with Docker
 
 ```bash
-# Run full automated test suite (validation, operators, all 49 features, ledger, 30-way concurrency, OOO, isolation, compiler, Night 0 E2E)
-python -m pytest -v
-
-# Replay Night 0 against a running server instance
-python -m tests.replay_night0 http://localhost:8000
+docker build -t nightwatch .
+docker run -d -p 8000:8000 --env-file .env --name nightwatch nightwatch
 ```
 
 ---
 
-## Deployment Notes
+## Verification & Testing
 
-Deploy using the included `Dockerfile` on any always-on HTTPS host (e.g., Railway, Render always-on, Fly.io with single instance):
-- Keep **`--workers 1`** and **1 replica** (never scale horizontally across processes, or sessions would split).
-- Set one LLM API key (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY`) as a platform secret (never commit secrets).
-- Pre-warm `GET /health` after deployment and verify `python -m tests.replay_night0 https://<your-host>`.
+Run the full automated test suite (20 tests covering validation, strict operators, all 49 features, ledger/holds/verdicts, 30-way concurrency, OOO gap timeouts, session isolation, compiler lint/fallback, and Night 0 E2E):
+
+```bash
+python -m pytest -v
+```
+
+Replay `Night_Watch_Night_0.json` against a running local or deployed server:
+
+```bash
+python -m tests.replay_night0 http://localhost:8000
+# or against production:
+python -m tests.replay_night0 https://<your-deployed-service>
+```
+
+---
+
+## Deployment Checklist
+
+1. Deploy [Dockerfile](Dockerfile) to an always-on HTTPS host (Railway, Render always-on, Fly.io, or VPS) with **1 instance / `--workers 1`** and no horizontal autoscaling.
+2. Add your chosen LLM API key as a platform environment secret (never in git).
+3. Pre-warm `GET /health` and run `python -m tests.replay_night0 https://<your-deployed-service>` before the 10:00 PM lock.
+4. Record your final commit hash (`git rev-parse HEAD`) and keep the service unchanged through the 48-hour evaluation window.
