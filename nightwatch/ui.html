@@ -1173,7 +1173,7 @@
         }
         if (ev.type === "TRANSFER" && resp.decision === "APPROVE" && ev.rail === "INTERNAL") {
           const cp = ev.counterparty && ev.counterparty.account_id;
-          if (cp && cp in state.balances) state.balances[cp] += ev.amount;
+          if (cp && cp !== ev.account_id && cp in state.balances) state.balances[cp] += ev.amount;
         }
         if (resp.decision === "HOLD" && ev.account_id) {
           state.openHolds.set(seq, {
@@ -1190,7 +1190,7 @@
             state.openHolds.delete(ev.ref_seq);
             if (ev.verdict === "FRAUD") {
               state.balances[h.account_id] += h.amount;
-            } else if (h.rail === "INTERNAL" && h.cp && h.cp in state.balances) {
+            } else if (h.rail === "INTERNAL" && h.cp && h.cp !== h.account_id && h.cp in state.balances) {
               state.balances[h.cp] += h.amount;
             }
           }
@@ -1220,7 +1220,6 @@
       }
 
       async function dispatchEvent(ev, advanceSeq = true) {
-        state.lastPayload = ev;
         const t0 = performance.now();
         const res = await fetch("/decide", {
           method: "POST",
@@ -1229,6 +1228,9 @@
         });
         const ms = performance.now() - t0;
         const resp = await res.json();
+        if (res.status === 200) {
+          state.lastPayload = ev;
+        }
         if (res.status === 200 && ev && ev.type === "SESSION_START" && ev.config) {
           state.started = true;
           state.sessionId = ev.session_id;
@@ -1254,6 +1256,9 @@
         renderTimeline();
         renderInspector(entry);
         renderBankState();
+        if (document.activeElement !== $("inpRawJson")) {
+          syncRawJsonPreview();
+        }
         return { status: res.status, resp, ms };
       }
 
@@ -1375,6 +1380,29 @@
         };
       }
 
+      function syncRawJsonPreview() {
+        $("inpRawJson").value = state.started
+          ? JSON.stringify(buildGuidedEvent(), null, 2)
+          : JSON.stringify({
+              session_id: state.sessionId,
+              seq: 1,
+              ts: dhakaTs(0),
+              received_at: dhakaTs(0),
+              type: "SESSION_START",
+              config: {
+                night_start: dhakaTs(0),
+                night_end: "2026-12-11T04:00:00+06:00",
+                hold_capacity_per_hour: Number($("inpHoldCap").value || 5),
+                gap_timeout_ms: 1500,
+                accounts: [
+                  { account_id: "A-113", customer_id: "C-113", balance: Number($("inpBal1").value || 80000) },
+                  { account_id: "A-200", customer_id: "C-200", balance: Number($("inpBal2").value || 25000) },
+                ],
+                rules: { version: "R-1", default: { decision: "APPROVE", reason: "NONE" }, rules: state.rules },
+              },
+            }, null, 2);
+      }
+
       function updateTypeFields() {
         const typ = $("inpType").value;
         const isMoney = ["TRANSFER", "CARD_TXN", "MFS_CASHOUT", "BILL_PAY", "SALARY_CREDIT", "REMITTANCE_IN"].includes(typ);
@@ -1441,23 +1469,7 @@
           addField("Beneficiary Account ID", "extraBenId", ben);
         }
 
-        $("inpRawJson").value = state.started
-          ? JSON.stringify(buildGuidedEvent(), null, 2)
-          : JSON.stringify({
-              session_id: state.sessionId,
-              seq: 1,
-              ts: dhakaTs(0),
-              received_at: dhakaTs(0),
-              type: "SESSION_START",
-              config: {
-                night_start: dhakaTs(0),
-                night_end: "2026-12-11T04:00:00+06:00",
-                hold_capacity_per_hour: Number($("inpHoldCap").value || 5),
-                gap_timeout_ms: 1500,
-                accounts: [{ account_id: "A-113", customer_id: "C-113", balance: Number($("inpBal1").value || 80000) }],
-                rules: { version: "R-1", default: { decision: "APPROVE", reason: "NONE" }, rules: state.rules },
-              },
-            }, null, 2);
+        syncRawJsonPreview();
       }
 
       async function startSession() {
@@ -1566,6 +1578,7 @@
         renderBankState();
         renderTimeline();
         renderInspector(null);
+        syncRawJsonPreview();
       }
 
       async function runNight0Preset() {
@@ -1666,6 +1679,8 @@
       async function runCardTestPreset() {
         setPresetsBusy(true);
         try {
+          $("inpBal1").value = "80000";
+          $("inpHoldCap").value = "5";
           state.rules = [
             {
               id: "R-CARD-01", priority: 10, enabled: true,
@@ -1698,6 +1713,8 @@
       async function runBanglaPreset() {
         setPresetsBusy(true);
         try {
+          $("inpBal1").value = "80000";
+          $("inpHoldCap").value = "5";
           state.rules = [
             {
               id: "R-SCAM-01", priority: 10, enabled: true,
@@ -1724,6 +1741,8 @@
       async function runChaosPreset() {
         setPresetsBusy(true);
         try {
+          $("inpBal1").value = "80000";
+          $("inpHoldCap").value = "5";
           state.rules = [
             {
               id: "R-AMT-01", priority: 10, enabled: true,
@@ -1785,7 +1804,7 @@
         $("formComposer").classList.toggle("hidden", mode !== "form");
         $("rawComposer").classList.toggle("hidden", mode !== "raw");
         if (mode === "raw") {
-          updateTypeFields();
+          syncRawJsonPreview();
         }
       });
 
