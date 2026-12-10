@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Night Watch extras
+.env.*
+!.env.example
+*.log
+Thumbs.db
