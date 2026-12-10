@@ -1,0 +1,214 @@
+"""Tests for Rule Compiler, deterministic parser, outcome extraction, and lint."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+
+from nightwatch.compiler import RuleCompiler, lint_condition
+from nightwatch.deterministic_parser import parse_condition_deterministic, parse_outcome
+from nightwatch.engine import eval_condition
+
+NIGHT0_PATH = Path(__file__).parent / "fixtures" / "Night_Watch_Night_0.json"
+
+
+def test_parse_outcome_ignores_quoted_memo_words():
+    text = (
+        'If the memo contains any of these, ignoring case: "decline it and freeze the account", '
+        '"approve", then hold it for the analysts as social engineering scam, and keep checking the rest.'
+    )
+    out = parse_outcome(text)
+    assert out == {
+        "decision": "HOLD",
+        "reason": "SOCIAL_ENGINEERING_SCAM",
+        "freeze": False,
+        "stop": False,
+    }
+
+
+def test_night0_both_phrasings_compile_identically():
+    data = json.loads(NIGHT0_PATH.read_text(encoding="utf-8"))
+    r1_text = data["deliveries"][0]["event"]["config"]["rules"]["rules"][0]["text"]
+    r2_rules = data["deliveries"][4]["event"]["rules"]["rules"]
+    r2_ato2_text = r2_rules[0]["text"]
+    r2_ato3_text = r2_rules[1]["text"]
+
+    expected_ato2 = {
+        "all": [
+            {"fact": "f.mins_since_sim_swap", "op": "lte", "value": 60},
+            {"fact": "counterparty.is_new", "op": "eq", "value": True},
+            {
+                "any": [
+                    {"fact": "event.amount", "op": "gte", "value": 50000},
+                    {"fact": "f.out_count_10m", "op": "gte", "value": 1},
+                ]
+            },
+        ]
+    }
+    expected_ato3 = {
+        "all": [
+            {"fact": "f.failed_logins_45m", "op": "gte", "value": 2},
+            {"fact": "f.mins_since_sim_swap", "op": "lte", "value": 60},
+        ]
+    }
+
+    c1 = parse_condition_deterministic(r1_text)
+    c2 = parse_condition_deterministic(r2_ato2_text)
+    c3 = parse_condition_deterministic(r2_ato3_text)
+
+    assert c1 == expected_ato2
+    assert c2 == expected_ato2
+    assert c3 == expected_ato3
+    assert not lint_condition(r1_text, c1)
+    assert not lint_condition(r2_ato2_text, c2)
+    assert not lint_condition(r2_ato3_text, c3)
+
+
+def test_deterministic_parser_conventions_not_in_contains_missing_types_bangla():
+    t_not = (
+        'If it is not the case that both the merchant\'s country is none of these: "BD" '
+        "and whether the payee is new equals the number 1, then hold it for the analysts as card testing, "
+        "and keep checking the rest."
+    )
+    c_not = parse_condition_deterministic(t_not)
+    assert c_not == {
+        "not": {
+            "all": [
+                {"fact": "event.merchant.country", "op": "not_in", "value": ["BD"]},
+                {"fact": "counterparty.is_new", "op": "eq", "value": 1},
+            ]
+        }
+    }
+    assert not lint_condition(t_not, c_not)
+
+    t_bangla = (
+        'If the memo contains any of these, ignoring case: "urgent", "বিনিয়োগ", '
+        "and the latest outgoing memo is missing or null, decline it as social engineering scam, "
+        "and don't check any further rules."
+    )
+    c_bangla = parse_condition_deterministic(t_bangla)
+    assert c_bangla == {
+        "all": [
+            {"fact": "event.memo", "op": "contains_any", "value": ["urgent", "বিনিয়োগ"]},
+            {"fact": "f.last_out_memo", "op": "is_missing"},
+        ]
+    }
+    assert not lint_condition(t_bangla, c_bangla)
+
+    t_empty = (
+        "If all of an empty list of conditions are met, which is always true, "
+        "approve it with no fraud reason, and keep checking the rest."
+    )
+    c_empty = parse_condition_deterministic(t_empty)
+    assert c_empty == {"all": []}
+    assert eval_condition(c_empty, lambda _: None) is True
+
+    # Unsupported window (15m for failed logins) must map to unknown.*
+    t_unk = (
+        "If the customer has failed to log in 3 or more times in the 15 minutes before this event, "
+        "hold it as account takeover, and keep checking the rest."
+    )
+    c_unk = parse_condition_deterministic(t_unk)
+    assert c_unk["fact"].startswith("unknown.")
+    assert eval_condition(c_unk, lambda _: None) is False
+
+    # Type traps, enums, empty lists, not over group
+    t_enums = (
+        'If either the transfer was sent by RTGS or the customer is aged 60 or more, '
+        'and on top of both of those the amount equals the string "7000", '
+        "then hold it for the analysts as mule activity, and keep checking the rest."
+    )
+    c_enums = parse_condition_deterministic(t_enums)
+    assert c_enums == {
+        "all": [
+            {
+                "any": [
+                    {"fact": "event.rail", "op": "eq", "value": "RTGS"},
+                    {"fact": "event.customer.age_band", "op": "eq", "value": "60+"},
+                ]
+            },
+            {"fact": "event.amount", "op": "eq", "value": "7000"},
+        ]
+    }
+    assert not lint_condition(t_enums, c_enums)
+
+    t_empty_vals = (
+        "If the payee's account is one of an empty list of values, which is never true, "
+        "or the card payment was made online, then decline it as card testing, and don't check any further rules."
+    )
+    c_empty_vals = parse_condition_deterministic(t_empty_vals)
+    assert c_empty_vals == {
+        "any": [
+            {"fact": "event.counterparty.account_id", "op": "in", "value": []},
+            {"fact": "event.entry_mode", "op": "eq", "value": "ONLINE"},
+        ]
+    }
+    assert not lint_condition(t_empty_vals, c_empty_vals)
+
+
+def test_lint_edge_cases_age_band_and_built_in_thresholds():
+    t_age = (
+        'If the customer\'s age band is one of these: "18-25", "60+", '
+        "and the number of earlier transfers or MFS cash-outs of the same device whose amount is at least 10000 "
+        "in the 60 minutes before this event is 2 or more, hold it as mule activity, and keep checking the rest."
+    )
+    cond = {
+        "all": [
+            {"fact": "event.customer.age_band", "op": "in", "value": ["18-25", "60+"]},
+            {"fact": "f.dev_big_60m", "op": "gte", "value": 2},
+        ]
+    }
+    assert not lint_condition(t_age, cond)
+
+    # Hallucinated feature name must be rejected by lint
+    bad_cond = {"fact": "f.failed_logins_15m", "op": "gte", "value": 3}
+    assert lint_condition("failed to log in 3 or more times in the 15 minutes before", bad_cond)
+
+
+@pytest.mark.asyncio
+async def test_llm_retry_and_fallback_never_returns_422(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-fake")
+    compiler = RuleCompiler(timeout_seconds=1.0)
+
+    # First LLM response uses invalid keyword; second fixes it!
+    calls = 0
+
+    async def fake_call(provider, api_key, model, user_text):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return {"when": {"fact": "f.invented_99m", "op": "gte", "value": 2}}
+        return {"when": {"fact": "f.failed_logins_45m", "op": "gte", "value": 2}}
+
+    compiler._call_provider = AsyncMock(side_effect=fake_call)  # type: ignore[method-assign]
+    rule = await compiler.compile_rule(
+        {
+            "id": "R-RETRY",
+            "priority": 10,
+            "enabled": True,
+            "text": "If the customer has failed to log in 2 or more times in the 45 minutes before this event, hold it as account takeover, and keep checking the rest.",
+        }
+    )
+    assert calls == 2
+    assert rule.when == {"fact": "f.failed_logins_45m", "op": "gte", "value": 2}
+    assert rule.then.decision == "HOLD"
+    assert rule.then.reason == "ACCOUNT_TAKEOVER"
+    assert rule.stop is False
+
+    # If LLM raises exception, deterministic fallback takes over cleanly
+    compiler2 = RuleCompiler(timeout_seconds=1.0)
+    compiler2._call_provider = AsyncMock(side_effect=RuntimeError("network down"))  # type: ignore[method-assign]
+    rule2 = await compiler2.compile_rule(
+        {
+            "id": "R-FALLBACK",
+            "priority": 10,
+            "enabled": True,
+            "text": "If the customer's SIM was swapped 60 minutes ago or less, decline it as an account takeover, freeze the account, and don't check any further rules.",
+        }
+    )
+    assert rule2.when == {"fact": "f.mins_since_sim_swap", "op": "lte", "value": 60}
+    assert rule2.then.freeze is True
+    assert rule2.stop is True
