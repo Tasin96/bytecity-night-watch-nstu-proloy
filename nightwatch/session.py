@@ -69,6 +69,7 @@ class Session:
         self.lock = asyncio.Lock()
         self.gap_seq: int | None = None
         self._gap_handle: asyncio.TimerHandle | None = None
+        self._bg_tasks: set[asyncio.Task[Any]] = set()
 
     async def submit(self, ev: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         """Submit a validated event into the sequencer and await its ordered response."""
@@ -96,7 +97,9 @@ class Session:
         # Speculatively pre-warm RULES_UPDATE compilation into the shared text cache
         # while waiting behind a gap or lock, keeping total response latency minimal.
         if ev["type"] == "RULES_UPDATE" and seq > self.next_seq:
-            asyncio.create_task(self.compiler.prewarm_ruleset(ev["rules"]))
+            task = asyncio.create_task(self.compiler.prewarm_ruleset(ev["rules"]))
+            self._bg_tasks.add(task)
+            task.add_done_callback(self._bg_tasks.discard)
         await self._pump()
         return await asyncio.shield(pending.fut)
 

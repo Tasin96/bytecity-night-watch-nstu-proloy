@@ -106,10 +106,10 @@ def lint_condition(text: str, cond: Any, max_depth: int = 8) -> list[str]:
             if not isinstance(val, list) or not all(isinstance(x, str) for x in val):
                 problems.append(f"operator contains_any on {fact} requires list of strings")
 
-        if not is_unknown:
-            if is_strict_int(val):
-                used_nums.add(val)
-            elif isinstance(val, str):
+        if is_strict_int(val):
+            used_nums.add(val)
+        elif not is_unknown:
+            if isinstance(val, str):
                 used_strs.add(val)
             elif isinstance(val, list):
                 for item in val:
@@ -117,6 +117,10 @@ def lint_condition(text: str, cond: Any, max_depth: int = 8) -> list[str]:
                         used_nums.add(item)
                     elif isinstance(item, str):
                         used_strs.add(item)
+        elif isinstance(val, list):
+            for item in val:
+                if is_strict_int(item):
+                    used_nums.add(item)
 
     walk(cond, 1)
 
@@ -162,15 +166,16 @@ def lint_condition(text: str, cond: Any, max_depth: int = 8) -> list[str]:
             if ab in unquoted:
                 fact_nums.add(int(ab))
 
-    # Every numeric value used in non-unknown leaves should come from text
+    # Every numeric value used in leaves should come from text
     for n in used_nums:
         if n not in text_nums:
             problems.append(f"numeric value {n} does not appear in rule text")
 
     # Every number in unquoted text should be accounted for in values or fact names
-    for n in text_nums:
-        if n not in used_nums and n not in fact_nums:
-            problems.append(f"number {n} from rule text not accounted for in condition")
+    if not has_unknown:
+        for n in text_nums:
+            if n not in used_nums and n not in fact_nums:
+                problems.append(f"number {n} from rule text not accounted for in condition")
 
     return problems
 

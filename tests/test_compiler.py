@@ -161,6 +161,45 @@ def test_deterministic_parser_conventions_not_in_contains_missing_types_bangla()
     }
     assert not lint_condition(t_enum_prose, c_enum_prose)
 
+    # Nested filter boundary traps + unquoted enum list with 'or' + unknown.* lint cleanliness
+    t_nested_filter = (
+        "If both the number of earlier card payments of the same card whose amount is 100 Taka or less "
+        "in the 10 minutes before this event is less than 2 and the number of earlier transfers or MFS cash-outs "
+        "of the same device whose amount is at least 10000 Taka in the 60 minutes before this event is less than 3, "
+        "then approve it with no fraud reason, and keep checking the rest."
+    )
+    c_nested_filter = parse_condition_deterministic(t_nested_filter)
+    assert c_nested_filter == {
+        "all": [
+            {"fact": "f.small_card_10m", "op": "lt", "value": 2},
+            {"fact": "f.dev_big_60m", "op": "lt", "value": 3},
+        ]
+    }
+    assert not lint_condition(t_nested_filter, c_nested_filter)
+
+    t_unquoted_list = (
+        "If the transfer rail is one of: NPSB, RTGS, or BEFTN and the amount is 50000 Taka or more, "
+        "then hold it for the analysts as mule activity, and keep checking the rest."
+    )
+    c_unquoted_list = parse_condition_deterministic(t_unquoted_list)
+    assert c_unquoted_list == {
+        "all": [
+            {"fact": "event.rail", "op": "in", "value": ["NPSB", "RTGS", "BEFTN"]},
+            {"fact": "event.amount", "op": "gte", "value": 50000},
+        ]
+    }
+    assert not lint_condition(t_unquoted_list, c_unquoted_list)
+
+    # Lint must allow numbers inside unknown.* leaves
+    assert not lint_condition(
+        t_unk,
+        {"fact": "unknown.failed_logins_15m", "op": "gte", "value": 3},
+    )
+    assert not lint_condition(
+        "If the customer's risk score is more than 80, decline it as account takeover, and don't check any further rules.",
+        {"fact": "unknown.risk_score", "op": "gt", "value": 80},
+    )
+
 
 def test_lint_edge_cases_age_band_and_built_in_thresholds():
     t_age = (

@@ -84,14 +84,14 @@ def _strip_outcome_for_condition(masked: str) -> str:
 
     # Strip trailing stop sentence / clause
     s = re.sub(
-        r"(?:[,.]?\s*(?:once|when|if)\s+(?:that|it)\s+matches)?[,.]?\s*(?:and\s+)?"
-        r"(?:don't|do not)\s+check\s+any\s+further\s+rules\.?\s*$",
+        r"(?:[,.]?\s*(?:once|when|if)\s+(?:this rule|that rule|this|that|it)\s+matches)?[,.]?\s*(?:and\s+)?"
+        r"(?:don't|do not)\s+check\s+(?:any\s+)?further\s+rules\.?\s*$",
         "",
         s,
         flags=re.IGNORECASE,
     )
     s = re.sub(
-        r"(?:[,.]?\s*(?:once|when|if)\s+(?:that|it)\s+matches)?[,.]?\s*(?:and\s+)?"
+        r"(?:[,.]?\s*(?:once|when|if)\s+(?:this rule|that rule|this|that|it)\s+matches)?[,.]?\s*(?:and\s+)?"
         r"keep\s+checking\s+the\s+rest\.?\s*$",
         "",
         s,
@@ -126,6 +126,20 @@ def _strip_outcome_for_condition(masked: str) -> str:
     return s
 
 
+_LIST_PAT = (
+    r"(?:is one of(?:\s+these)?|is none of(?:\s+these)?|contains any of these,\s*ignoring case)\s*:?\s*"
+    r"(?:the string __Q\d+__|the number -?\d+|__Q\d+__|an empty list of values(?:,\s*which is never true)?|"
+    r"NPSB|BEFTN|RTGS|INTERNAL|ONLINE|POS|FRAUD|LEGIT|"
+    r"STUDENT|SALARIED|BUSINESS|ELDERLY|EXPAT_FAMILY|GENERAL|"
+    r"18-25|26-35|36-45|46-59|60\+|-?\d+|true|false)"
+    r"(?:\s*(?:,|\s+or\s+|\s+and\s+|,\s*or\s+|,\s*and\s+)\s*"
+    r"(?:the string __Q\d+__|the number -?\d+|__Q\d+__|"
+    r"NPSB|BEFTN|RTGS|INTERNAL|ONLINE|POS|FRAUD|LEGIT|"
+    r"STUDENT|SALARIED|BUSINESS|ELDERLY|EXPAT_FAMILY|GENERAL|"
+    r"18-25|26-35|36-45|46-59|60\+|-?\d+|true|false))*"
+)
+
+
 def _split_top_level(s: str, sep_kind: str) -> list[str]:
     """Split s by top-level 'and' or 'or' while respecting parentheses, lists, and both/either nesting."""
     # Protect internal phrases that contain 'or' / 'and' inside single atoms
@@ -151,14 +165,7 @@ def _split_top_level(s: str, sep_kind: str) -> list[str]:
         flags=re.IGNORECASE,
     )
     # Protect list literals after 'is one of', 'is none of', 'contains any of these, ignoring case:'
-    work = re.sub(
-        r"(?:is one of(?:\s+these)?|is none of(?:\s+these)?|contains any of these,\s*ignoring case)\s*:?\s*"
-        r"(?:__Q\d+__|an empty list of values(?:,\s*which is never true)?|-?\d+|true|false)"
-        r"(?:\s*(?:,|or|and)\s*(?:__Q\d+__|-?\d+|true|false))*",
-        _stash,
-        work,
-        flags=re.IGNORECASE,
-    )
+    work = re.sub(_LIST_PAT, _stash, work, flags=re.IGNORECASE)
 
     tokens = re.split(r"(\s+)", work)
     parts: list[str] = []
@@ -351,14 +358,7 @@ def _split_top_level_commas(s: str) -> list[str]:
         return f"__C{idx}__"
 
     work = re.sub(r"\([^)]*\)", _stash, s)
-    work = re.sub(
-        r"(?:is one of(?:\s+these)?|is none of(?:\s+these)?|contains any of these,\s*ignoring case)\s*:?\s*"
-        r"(?:__Q\d+__|an empty list of values(?:,\s*which is never true)?|-?\d+|true|false)"
-        r"(?:\s*(?:,|or|and)\s*(?:__Q\d+__|-?\d+|true|false))*",
-        _stash,
-        work,
-        flags=re.IGNORECASE,
-    )
+    work = re.sub(_LIST_PAT, _stash, work, flags=re.IGNORECASE)
     raw_parts = [p.strip() for p in work.split(",") if p.strip()]
     out: list[str] = []
     for p in raw_parts:
@@ -467,28 +467,23 @@ def _extract_op_and_value(clause: str, quotes: list[str]) -> tuple[str, Any, str
         subj = clause[: m_neq.start()]
         return "neq", _parse_value_token(m_neq.group(1), quotes), subj
 
-    # Numeric comparisons
-    m_gte_post = re.search(r"(-?\d+)\s*(?:taka|minutes?|days?|times?|%)?\s*(?:ago\s+)?or more\b", clause, flags=re.IGNORECASE)
-    if m_gte_post:
-        return "gte", int(m_gte_post.group(1)), clause
-    m_gte_pre = re.search(r"\bat least\s+(-?\d+)\b", clause, flags=re.IGNORECASE)
-    if m_gte_pre:
-        return "gte", int(m_gte_pre.group(1)), clause
+    # Numeric comparisons: pick the rightmost comparison predicate so inner filter phrases
+    # (e.g. "whose amount is 100 Taka or less ... is less than 2") never shadow the outer op.
+    num_candidates: list[tuple[int, str, int]] = []
+    for pat, op_name in (
+        (r"(-?\d+)\s*(?:taka|minutes?|days?|times?|%)?\s*(?:ago\s+)?or more\b", "gte"),
+        (r"\bat least\s+(-?\d+)\b", "gte"),
+        (r"(-?\d+)\s*(?:taka|minutes?|days?|times?|%)?\s*(?:ago\s+)?or less\b", "lte"),
+        (r"\b(?:no more than|at most)\s+(-?\d+)\b", "lte"),
+        (r"\bmore than\s+(-?\d+)\b", "gt"),
+        (r"\bless than\s+(-?\d+)\b", "lt"),
+    ):
+        for m in re.finditer(pat, clause, flags=re.IGNORECASE):
+            num_candidates.append((m.end(), op_name, int(m.group(1))))
 
-    m_lte_post = re.search(r"(-?\d+)\s*(?:taka|minutes?|days?|times?|%)?\s*(?:ago\s+)?or less\b", clause, flags=re.IGNORECASE)
-    if m_lte_post:
-        return "lte", int(m_lte_post.group(1)), clause
-    m_lte_pre = re.search(r"\b(?:no more than|at most)\s+(-?\d+)\b", clause, flags=re.IGNORECASE)
-    if m_lte_pre:
-        return "lte", int(m_lte_pre.group(1)), clause
-
-    m_gt = re.search(r"\bmore than\s+(-?\d+)\b", clause, flags=re.IGNORECASE)
-    if m_gt:
-        return "gt", int(m_gt.group(1)), clause
-
-    m_lt = re.search(r"\bless than\s+(-?\d+)\b", clause, flags=re.IGNORECASE)
-    if m_lt:
-        return "lt", int(m_lt.group(1)), clause
+    if num_candidates:
+        _, best_op, best_val = max(num_candidates, key=lambda x: x[0])
+        return best_op, best_val, clause
 
     m_eq = re.search(r"\b(?:is equal to|equals)\s+(.+)$", clause, flags=re.IGNORECASE)
     if m_eq:
@@ -541,18 +536,18 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
         if "minutes ago" in low or "since" in low:
             return {"fact": "f.mins_since_fail", "op": op, "value": val}
 
-    if ("succeeded" in low or "successful login" in low or "logged in" in low) and "minutes ago" in low:
+    if ("succeeded" in low or "successful login" in low or "logged in" in low) and ("minutes ago" in low or "since" in low):
         return {"fact": "f.mins_since_login", "op": op, "value": val}
 
-    if "different devices" in low or ("number of different" in low and "device" in low):
-        if win_n in (60, None):
-            return {"fact": "f.devices_60m", "op": op, "value": val}
-        return {"fact": f"unknown.devices_{win_n}m", "op": op, "value": val}
-
-    if ("different customers" in low or "different people" in low) and "same device" in low:
+    if ("different customer" in low or "different people" in low) and "same device" in low:
         if win_n in (60, None):
             return {"fact": "f.dev_people_60m", "op": op, "value": val}
         return {"fact": f"unknown.dev_people_{win_n}m", "op": op, "value": val}
+
+    if "different devices" in low or ("different" in low and "device" in low and "same device" not in low):
+        if win_n in (60, None):
+            return {"fact": "f.devices_60m", "op": op, "value": val}
+        return {"fact": f"unknown.devices_{win_n}m", "op": op, "value": val}
 
     if "same device" in low and "10000" in low:
         if win_n in (60, None):
@@ -573,11 +568,13 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
     if ("sum" in low or "total" in low) and "transfer" in low and "login" in low:
         return {"fact": "f.cust_amt_60m" if win_n in (60, None) else f"unknown.cust_amt_{win_n}m", "op": op, "value": val}
 
-    if "never paid" in low and ("sum" in low or "total" in low):
+    if ("never paid" in low or "new payee" in low) and ("sum" in low or "total" in low):
         if win_n in (90, None):
             return {"fact": "f.out_new_sum_90m", "op": op, "value": val}
 
-    if "largest" in low and "transfer" in low and "60" in low:
+    is_max_word = any(w in low for w in ("largest", "maximum", "highest", "max"))
+
+    if is_max_word and "transfer" in low and "60" in low:
         return {"fact": "f.tr_max_60m", "op": op, "value": val}
 
     if ("bill payment" in low or "bills" in low) and win_n == 20:
@@ -586,7 +583,7 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
     if "mfs" in low or "agent" in low or "cash-out" in low or "cash out" in low:
         if "different" in low and "agent" in low:
             return {"fact": "f.agents_90m" if win_n in (90, None) else f"unknown.agents_{win_n}m", "op": op, "value": val}
-        if "largest" in low:
+        if is_max_word:
             return {"fact": "f.cash_max_45m" if win_n in (45, None) else f"unknown.cash_max_{win_n}m", "op": op, "value": val}
         if "same customer" in low and win_n == 60:
             return {"fact": "f.cash_count_60m", "op": op, "value": val}
@@ -594,11 +591,11 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
             return {"fact": "f.cashouts_10m", "op": op, "value": val}
 
     if "same card" in low:
-        if "largest" in low:
+        if is_max_word:
             if win_n == 120 or "also counts" in low or "including" in low:
                 return {"fact": "f.card_max_120m", "op": op, "value": val}
             return {"fact": "f.card_max_30m" if win_n in (30, None) else f"unknown.card_max_{win_n}m", "op": op, "value": val}
-        if "100" in low and ("at most 100" in low or "100 taka or less" in low):
+        if "100" in low and ("at most 100" in low or "100 taka or less" in low or "100 or less" in low):
             return {"fact": "f.small_card_10m", "op": op, "value": val}
         win_map = {5: "f.card_cnt_5m", 10: "f.card_count_10m", 15: "f.card_txn_15m", 30: "f.card_30m"}
         if win_n in win_map:
@@ -662,19 +659,21 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
     if "memo" in low:
         return {"fact": "event.memo", "op": op, "value": val}
     if "rail" in low or "rtgs" in low or "npsb" in low or "beftn" in low or "internal" in low:
-        if not explicit_typed and val not in ("RTGS", "NPSB", "BEFTN", "INTERNAL"):
-            val = None
-        if val is None:
-            for r in ("RTGS", "NPSB", "BEFTN", "INTERNAL"):
-                if r.lower() in low:
-                    val = r
-                    break
+        if op in ("eq", "neq"):
+            if not explicit_typed and val not in ("RTGS", "NPSB", "BEFTN", "INTERNAL"):
+                val = None
+            if val is None:
+                for r in ("RTGS", "NPSB", "BEFTN", "INTERNAL"):
+                    if r.lower() in low:
+                        val = r
+                        break
         return {"fact": "event.rail", "op": op, "value": val}
     if "entry mode" in low or "point of sale" in low or "online" in low:
-        if not explicit_typed and val not in ("ONLINE", "POS"):
-            val = None
-        if val is None:
-            val = "ONLINE" if "online" in low else ("POS" if "point of sale" in low or "pos" in low else None)
+        if op in ("eq", "neq"):
+            if not explicit_typed and val not in ("ONLINE", "POS"):
+                val = None
+            if val is None:
+                val = "ONLINE" if "online" in low else ("POS" if "point of sale" in low or "pos" in low else None)
         return {"fact": "event.entry_mode", "op": op, "value": val}
     if "merchant" in low:
         if "country" in low:
@@ -686,25 +685,27 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
         return {"fact": "event.biller_category", "op": op, "value": val}
     if "segment" in low or any(w in low for w in ("elderly", "student", "salaried", "business", "expat")):
         valid_segs = ("ELDERLY", "STUDENT", "SALARIED", "BUSINESS", "EXPAT_FAMILY", "GENERAL")
-        if not explicit_typed and val not in valid_segs:
-            val = None
-        if val is None:
-            for seg in valid_segs:
-                if seg.lower().replace("_", " ") in low:
-                    val = seg
-                    break
+        if op in ("eq", "neq"):
+            if not explicit_typed and val not in valid_segs:
+                val = None
+            if val is None:
+                for seg in valid_segs:
+                    if seg.lower().replace("_", " ") in low:
+                        val = seg
+                        break
         return {"fact": "event.customer.segment", "op": op, "value": val}
     if "age band" in low or "aged 60 or more" in low or "aged 60 or older" in low or any(b in low for b in ("18-25", "26-35", "36-45", "46-59", "60+")):
         if "aged 60 or more" in low or "aged 60 or older" in low:
             return {"fact": "event.customer.age_band", "op": "eq", "value": "60+"}
         valid_bands = ("18-25", "26-35", "36-45", "46-59", "60+")
-        if not explicit_typed and val not in valid_bands:
-            val = None
-        if val is None:
-            for band in valid_bands:
-                if band in low:
-                    val = band
-                    break
+        if op in ("eq", "neq"):
+            if not explicit_typed and val not in valid_bands:
+                val = None
+            if val is None:
+                for band in valid_bands:
+                    if band in low:
+                        val = band
+                        break
         return {"fact": "event.customer.age_band", "op": op, "value": val}
     if "account was opened" in low or "account age" in low:
         return {"fact": "event.customer.account_age_days", "op": op, "value": val}
@@ -749,7 +750,7 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
             "transfer": "TRANSFER",
             "login": "LOGIN",
         }
-        if not explicit_typed and val not in ev_map.values():
+        if op in ("eq", "neq") and not explicit_typed and val not in ev_map.values():
             val = next((code for phrase, code in ev_map.items() if phrase in low), val)
         return {"fact": "event.type", "op": op, "value": val}
     if "old device" in low or "device before" in low:
@@ -763,7 +764,7 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
     if "agent" in low:
         return {"fact": "event.agent_id", "op": op, "value": val}
     if "verdict" in low:
-        if not explicit_typed and val not in ("FRAUD", "LEGIT"):
+        if op in ("eq", "neq") and not explicit_typed and val not in ("FRAUD", "LEGIT"):
             val = "FRAUD" if "fraud" in low else ("LEGIT" if "legit" in low else val)
         return {"fact": "event.verdict", "op": op, "value": val}
     if "ref_seq" in low or "earlier event the verdict" in low:
