@@ -401,13 +401,16 @@ class RuleCompiler:
 
         if provider == "gemini":
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            gen_cfg: dict[str, Any] = {
+                "temperature": 0.0,
+                "responseMimeType": "application/json",
+            }
+            if "2.5-flash" in model.lower():
+                gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
             payload = {
                 "system_instruction": {"parts": [{"text": self._system_prompt}]},
                 "contents": [{"role": "user", "parts": [{"text": user_text}]}],
-                "generationConfig": {
-                    "temperature": 0.0,
-                    "responseMimeType": "application/json",
-                },
+                "generationConfig": gen_cfg,
             }
             resp = await client.post(url, json=payload)
             resp.raise_for_status()
