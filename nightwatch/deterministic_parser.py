@@ -501,8 +501,8 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
     """Map an atomic clause to an exact Rule Language leaf condition."""
     low = clause.lower()
 
-    # Extract window minutes from "in the N minutes before" or "in/over the last/past N minutes"
-    m_win = re.search(r"\b(?:in|over) the (?:last |past )?(\d+) minutes?(?: before)?\b", low)
+    # Extract window minutes from "in/over/for/during/within the (last/past) N minutes (before)"
+    m_win = re.search(r"\b(?:in|over|for|during|within) the (?:last |past )?(\d+) minutes?(?: before)?\b", low)
     win_n = int(m_win.group(1)) if m_win else None
     counts_current = (
         ("also counts" in low or "including this" in low or "including the current" in low)
@@ -568,7 +568,11 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
         if win_n in (60, None):
             return {"fact": "f.dev_big_60m", "op": op, "value": val}
 
-    if "outgoing payment" in low or ("transfers" in low and "mfs cash-out" in low and "bill payment" in low):
+    if (
+        "outgoing payment" in low
+        or "outgoing transaction" in low
+        or ("transfer" in low and "mfs cash-out" in low and "bill payment" in low)
+    ):
         if "minutes ago" in low or "since" in low:
             return {"fact": "f.mins_since_out", "op": op, "value": val}
         if "sum" in low or "total" in low:
@@ -632,7 +636,7 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
         return {"fact": "f.last_memo", "op": op, "value": val}
 
     # --- 2. Built-in facts ---
-    if "available balance" in low or "balance just before" in low or "could still spend" in low:
+    if "balance" in low:
         return {"fact": "account.balance", "op": op, "value": val}
 
     if "hour" in low and "dhaka" in low:
@@ -648,10 +652,10 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
     if "average monthly" in low and ("percent" in low or "%" in low or "pct" in low):
         return {"fact": "txn.amount_pct_of_monthly_avg", "op": op, "value": val}
 
-    if "never paid before" in low or "payee is new" in low:
+    if "never paid before" in low or "payee is new" in low or "new payee" in low or "first_seen is null" in low:
         if not explicit_typed and not isinstance(val, bool) and val is None:
             val = True
-        elif not explicit_typed and isinstance(val, str) and "never paid" in val.lower():
+        elif not explicit_typed and isinstance(val, str) and ("never paid" in val.lower() or "new payee" in val.lower()):
             val = True
         return {"fact": "counterparty.is_new", "op": op, "value": val}
 
@@ -724,7 +728,7 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
         return {"fact": "event.customer.age_band", "op": op, "value": val}
     if "account was opened" in low or "account age" in low:
         return {"fact": "event.customer.account_age_days", "op": op, "value": val}
-    if "last active" in low:
+    if "last active" in low or "last activity" in low:
         return {"fact": "event.customer.last_active_days", "op": op, "value": val}
     if "home" in low and ("city" in low or "district" in low or "geo" in low):
         return {"fact": "event.customer.home_geo", "op": op, "value": val}

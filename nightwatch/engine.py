@@ -67,8 +67,10 @@ def eval_leaf(fact_val: Any, op: str, target_val: Any) -> bool:
     return False
 
 
-def eval_condition(cond: dict[str, Any], get_fact: Callable[[str], Any]) -> bool:
+def eval_condition(cond: Any, get_fact: Callable[[str], Any]) -> bool:
     """Recursively evaluate a compiled condition AST."""
+    if not isinstance(cond, dict):
+        return False
     if "all" in cond:
         children = cond["all"]
         return isinstance(children, list) and all(eval_condition(c, get_fact) for c in children)

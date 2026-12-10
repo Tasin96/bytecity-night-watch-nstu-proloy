@@ -325,7 +325,7 @@ class RuleCompiler:
                 if not fut.done():
                     fut.set_result(res)
                 when, outcome = res
-            except Exception as exc:
+            except BaseException as exc:
                 if not fut.done():
                     fut.set_exception(exc)
                 raise

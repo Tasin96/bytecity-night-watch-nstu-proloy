@@ -44,10 +44,12 @@ def test_operators_strict_types_and_missing():
     assert eval_leaf("", "contains_any", [""]) is True
     assert eval_leaf(123, "contains_any", ["1"]) is False
 
-    # not over missing fact leaf flips False -> True
+    # not over missing fact leaf flips False -> True; non-dict AST nodes never raise
     assert eval_condition({"not": {"fact": "f.last_memo", "op": "neq", "value": "x"}}, lambda _: None) is True
     assert eval_condition({"all": []}, lambda _: None) is True
     assert eval_condition({"any": []}, lambda _: None) is False
+    assert eval_condition(None, lambda _: None) is False
+    assert eval_condition({"not": None}, lambda _: None) is True
 
 
 def test_rule_priority_tie_break_stop_and_facts_echo():

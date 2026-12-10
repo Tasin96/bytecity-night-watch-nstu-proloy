@@ -248,11 +248,22 @@ def test_deterministic_compiler_covers_all_keyword_families():
         ("If the city where this event was made matches the customer's home city is false, hold it as account takeover, and keep checking the rest.", "txn.geo_is_home"),
         ("If the customer first paid this payee 3 days ago or less, hold it as social engineering scam, and keep checking the rest.", "counterparty.first_seen_days"),
         ("If 10 minutes or less have passed since the customer last added this payee as a beneficiary, hold it as account takeover, and keep checking the rest.", "counterparty.mins_since_beneficiary_add"),
+        ("If the account balance is less than 5000 Taka, hold it as dormant reactivation, and keep checking the rest.", "account.balance"),
+        ("If the customer's days since last activity is 120 or more, hold it as dormant reactivation, and keep checking the rest.", "event.customer.last_active_days"),
+        ("If it is a new payee and the account made 1 or more transfer, MFS cash-out, card payment or bill payment during the last 10 minutes, hold it as account takeover, and keep checking the rest.", None),
     ]
     for text, expected_fact in samples:
         cond = parse_condition_deterministic(text)
         assert cond is not None, f"Failed to parse: {text}"
-        assert cond.get("fact") == expected_fact, f"{text} -> {cond}"
+        if expected_fact is not None:
+            assert cond.get("fact") == expected_fact, f"{text} -> {cond}"
+        else:
+            assert cond == {
+                "all": [
+                    {"fact": "counterparty.is_new", "op": "eq", "value": True},
+                    {"fact": "f.out_count_10m", "op": "gte", "value": 1},
+                ]
+            }
         problems = lint_condition(text, cond)
         assert not problems, f"{text} -> lint problems: {problems}"
 
