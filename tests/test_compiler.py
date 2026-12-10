@@ -469,3 +469,19 @@ async def test_llm_timeout_short_circuits_cleanly_within_budget(monkeypatch):
     # Remaining budget after 0.6s timeout is ~0.4s (< 1.5s), so it breaks immediately to deterministic parser
     assert calls == 1
     assert rule.when == {"fact": "event.amount", "op": "gte", "value": 9000}
+
+
+def test_verbatim_rule_language_keyword_table_phrasings():
+    samples = [
+        ("If the customer could still spend less than 5000 Taka from the account just before this event, hold it as dormant reactivation, and keep checking the rest.", "account.balance", "lt", 5000),
+        ('If the saved payee\'s account is "X-100", hold it as account takeover, and keep checking the rest.', "event.beneficiary.account_id", "eq", "X-100"),
+        ('If the kind of bill is "ELECTRICITY", approve it with no fraud reason, and keep checking the rest.', "event.biller_category", "eq", "ELECTRICITY"),
+        ('If where the remittance came from is "MY", approve it with no fraud reason, and keep checking the rest.', "event.source_country", "eq", "MY"),
+        ('If how the password was reset equals "CALL_CENTER", hold it as account takeover, and keep checking the rest.', "event.method", "eq", "CALL_CENTER"),
+        ("If where this event was made equals the customer's home city is false, hold it as account takeover, and keep checking the rest.", "txn.geo_is_home", "eq", False),
+        ('If where this event was made is "Sylhet", hold it as account takeover, and keep checking the rest.', "event.geo", "eq", "Sylhet"),
+    ]
+    for text, exp_f, exp_op, exp_v in samples:
+        cond = parse_condition_deterministic(text)
+        assert cond == {"fact": exp_f, "op": exp_op, "value": exp_v}, f"{text} -> {cond}"
+        assert not lint_condition(text, cond)

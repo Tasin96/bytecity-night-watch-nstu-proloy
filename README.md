@@ -162,7 +162,7 @@ POST /decide
 
 ## Verification & Testing
 
-Run the full automated test suite (31 tests covering validation, unlisted-field isolation, strict operators, all 49 features, ledger/holds/verdicts, 30-way concurrency, OOO gap timeouts, disconnect shielding, session isolation, compiler lint/fallback/timeouts, >32-bit & midnight rollovers, multi-night chaos, all 5 fraud families, and Night 0 E2E):
+Run the full automated test suite (32 tests covering validation, unlisted-field isolation, strict operators, all 49 features, ledger/holds/verdicts, 30-way concurrency, OOO gap timeouts, disconnect shielding, session isolation, compiler lint/fallback/timeouts, >32-bit & midnight rollovers, multi-night chaos, all 5 fraud families, and Night 0 E2E):
 
 ```bash
 python -m pytest -v

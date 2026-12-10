@@ -537,7 +537,7 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
             return {"fact": "f.new_device", "op": op, "value": val}
 
     if "password reset" in low or "password was reset" in low:
-        if "method" in low:
+        if "method" in low or "how the password was reset" in low:
             if "earlier" in low or "latest" in low or "last" in low:
                 return {"fact": "f.last_reset_method", "op": op, "value": val}
             return {"fact": "event.method", "op": op, "value": val}
@@ -664,7 +664,7 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
         return {"fact": "f.last_memo", "op": op, "value": val}
 
     # --- 2. Built-in facts ---
-    if "balance" in low:
+    if "balance" in low or "could still spend" in low:
         return {"fact": "account.balance", "op": op, "value": val}
 
     if "hour" in low and "dhaka" in low:
@@ -672,7 +672,7 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
 
     explicit_typed = ("the string " in low) or ("the number " in low) or bool(re.search(r"__Q\d+__", clause))
 
-    if ("usual city" in low or "home" in low) and ("made" in low or "matches" in low or "same as" in low):
+    if ("usual city" in low or "home" in low) and ("made" in low or "matches" in low or "same as" in low or "exactly customer" in low):
         if not explicit_typed and not isinstance(val, bool):
             val = "not" not in low
         return {"fact": "txn.geo_is_home", "op": op, "value": val}
@@ -717,7 +717,7 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
                         val = r
                         break
         return {"fact": "event.rail", "op": op, "value": val}
-    if "entry mode" in low or "point of sale" in low or "online" in low:
+    if "entry mode" in low or "how the card was used" in low or "point of sale" in low or "online" in low:
         if op in ("eq", "neq"):
             if not explicit_typed and val not in ("ONLINE", "POS"):
                 val = None
@@ -730,7 +730,7 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
         if "category" in low or "sells" in low:
             return {"fact": "event.merchant.category", "op": op, "value": val}
         return {"fact": "event.merchant.id", "op": op, "value": val}
-    if "biller" in low:
+    if "biller" in low or "kind of bill" in low or "type of bill" in low or "bill category" in low:
         return {"fact": "event.biller_category", "op": op, "value": val}
     if "segment" in low or any(w in low for w in ("elderly", "student", "salaried", "business", "expat")):
         valid_segs = ("ELDERLY", "STUDENT", "SALARIED", "BUSINESS", "EXPAT_FAMILY", "GENERAL")
@@ -762,7 +762,7 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
         return {"fact": "event.customer.last_active_days", "op": op, "value": val}
     if ("home" in low or "usual" in low) and ("city" in low or "district" in low or "geo" in low):
         return {"fact": "event.customer.home_geo", "op": op, "value": val}
-    if "beneficiary" in low:
+    if "beneficiary" in low or "saved payee" in low:
         if "bank" in low:
             return {"fact": "event.beneficiary.bank", "op": op, "value": val}
         if "name" in low:
@@ -776,14 +776,6 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
         if "first paid" in low or "first seen" in low:
             return {"fact": "event.counterparty.first_seen", "op": op, "value": val}
         return {"fact": "event.counterparty.account_id", "op": op, "value": val}
-    if "source country" in low or ("remittance" in low and "country" in low):
-        return {"fact": "event.source_country", "op": op, "value": val}
-    if "salary" in low and "who paid" in low:
-        return {"fact": "event.source", "op": op, "value": val}
-    if "login" in low and ("worked" in low or "succeeded" in low):
-        if val is None and op == "eq":
-            val = "false" not in low and "failed" not in low
-        return {"fact": "event.success", "op": op, "value": val}
     if "event type" in low or "this event is" in low or "the event is" in low:
         ev_map = {
             "mfs cash-out": "MFS_CASHOUT",
@@ -802,6 +794,14 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
         if op in ("eq", "neq") and not explicit_typed and val not in ev_map.values():
             val = next((code for phrase, code in ev_map.items() if phrase in low), val)
         return {"fact": "event.type", "op": op, "value": val}
+    if "source country" in low or ("remittance" in low and ("country" in low or "came from" in low)):
+        return {"fact": "event.source_country", "op": op, "value": val}
+    if "salary" in low and "who paid" in low:
+        return {"fact": "event.source", "op": op, "value": val}
+    if "login" in low and ("worked" in low or "succeeded" in low):
+        if val is None and op == "eq":
+            val = "false" not in low and "failed" not in low
+        return {"fact": "event.success", "op": op, "value": val}
     if "old device" in low or "device before" in low:
         return {"fact": "event.old_device_id", "op": op, "value": val}
     if "new device" in low or "device after" in low:
@@ -822,7 +822,7 @@ def _infer_fact_and_refine(clause: str, op: str, val: Any, quotes: list[str]) ->
         return {"fact": "event.account_id", "op": op, "value": val}
     if "customer" in low and ("id" in low or "identifier" in low):
         return {"fact": "event.customer.id", "op": op, "value": val}
-    if "geo" in low or "city" in low or "district" in low or "place" in low:
+    if "geo" in low or "city" in low or "district" in low or "place" in low or "where this event was made" in low or "where the event was made" in low:
         return {"fact": "event.geo", "op": op, "value": val}
 
     # Unknown concept (Rule Language §1.6 item 5)
